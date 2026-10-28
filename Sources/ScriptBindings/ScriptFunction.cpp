@@ -109,4 +109,22 @@ namespace spades {
 		return ctx;
 	}
 
+	ScriptContextHandle ScriptFunction::Prepare(const std::string& module) {
+		if (module == "Client")
+			return Prepare();
+
+		// A skin's module: looked up each time, as players are only made at spawn.
+		ScriptContextHandle ctx = ScriptManager::GetInstance()->GetContext();
+		asIScriptEngine* eng = ctx.GetContext()->GetEngine();
+		asIScriptModule* mod = eng->GetModule(module.c_str());
+		if (!mod)
+			SPRaise("Script module '%s' not found.", module.c_str());
+		std::string error;
+		asIScriptFunction* f = Find(eng, mod, error);
+		if (!f)
+			SPRaise("%s", error.c_str());
+		ctx->Prepare(f);
+		return ctx;
+	}
+
 } // namespace spades

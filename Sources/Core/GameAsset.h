@@ -24,8 +24,9 @@
 
 namespace spades {
 	/**
-	 * The kinds of game assets: what a game loads through its GameResources.
-	 * Every other file (fonts, shaders, translations...) belongs to the software.
+	 * The kinds of game assets: what a game loads through its GameResources, and
+	 * what a skin can bring. Every other file (fonts, shaders, translations...)
+	 * belongs to the software.
 	 */
 	enum class GameAssetKind {
 		None,

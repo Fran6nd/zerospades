@@ -39,6 +39,7 @@
 #include "NetClient.h"
 #include <Core/Bitmap.h>
 #include <Core/Settings.h>
+#include <Core/TMPUtils.h>
 #include <ScriptBindings/IBlockSkin.h>
 #include <ScriptBindings/IGrenadeSkin.h>
 #include <ScriptBindings/ISpadeSkin.h>
@@ -405,35 +406,82 @@ namespace spades {
 			lastFront = MakeVector3(0, 0, 0);
 			classicViewWeaponOrigin = MakeVector3(0, 0, 0);
 
-			ScriptContextHandle ctx;
-			IAudioDevice& audio = client.GetAudioDevice();
+			Skin* skin = client.GetPlayerSkin(player.GetId());
+			try {
+				Client::SkinView view = client.GetPlayerView(player.GetId());
+				CreateSkins(skin, view.renderer, view.audio);
+			} catch (const std::exception& ex) {
+				// A broken skin must not take the game down: go without it.
+				if (!skin)
+					throw;
+				SPLog("Skin '%s' of player #%d not used: %s", skin->GetName().c_str(),
+				      player.GetId(), ex.what());
+				Client::SkinView view = client.GetGameView();
+				CreateSkins(nullptr, view.renderer, view.audio);
+			}
+		}
 
-			sandboxedRenderer = Handle<SandboxedRenderer>::New(client.GetRenderer());
+		void ClientPlayer::CreateSkins(Skin* skin, Handle<IRenderer> renderer_,
+		                               Handle<IAudioDevice> audio_) {
+			SPADES_MARK_FUNCTION();
+
+			// The skin the player spawned with, if any, is what the skins load and are
+			// made from, and what the scripts' own file reads see.
+			viewRenderer = std::move(renderer_);
+			viewAudio = std::move(audio_);
+			IAudioDevice& audio = *viewAudio;
+			sandboxedRenderer = Handle<SandboxedRenderer>::New(viewRenderer);
 			IRenderer& renderer = *sandboxedRenderer;
+			std::string module = skin ? skin->GetScriptModule() : "Client";
+			std::unique_ptr<Skin::Scope> scope;
+			if (skin)
+				scope = stmp::make_unique<Skin::Scope>(*skin);
 
-			spadeSkin = initScriptFactory(g_spadeFactory, renderer, audio);
-			spadeViewSkin = initScriptFactory(g_spadeViewFactory, renderer, audio);
-			blockSkin = initScriptFactory(g_blockFactory, renderer, audio);
-			blockViewSkin = initScriptFactory(g_blockViewFactory, renderer, audio);
-			grenadeSkin = initScriptFactory(g_grenadeFactory, renderer, audio);
-			grenadeViewSkin = initScriptFactory(g_grenadeViewFactory, renderer, audio);
+			std::array<asIScriptObject**, 8> skins = {
+			  &spadeSkin,     &blockSkin,     &weaponSkin,     &grenadeSkin,
+			  &spadeViewSkin, &blockViewSkin, &weaponViewSkin, &grenadeViewSkin};
+			for (asIScriptObject** s : skins)
+				*s = nullptr;
+			try {
+				MakeSkins(module, renderer, audio);
+			} catch (...) {
+				// Release what was made before the throw.
+				for (asIScriptObject** s : skins) {
+					if (*s)
+						(*s)->Release();
+					*s = nullptr;
+				}
+				throw;
+			}
+		}
 
-			switch (p.GetWeaponType()) {
+		void ClientPlayer::MakeSkins(const std::string& module, IRenderer& renderer,
+		                             IAudioDevice& audio) {
+
+			spadeSkin = initScriptFactory(g_spadeFactory, module, renderer, audio);
+			spadeViewSkin = initScriptFactory(g_spadeViewFactory, module, renderer, audio);
+			blockSkin = initScriptFactory(g_blockFactory, module, renderer, audio);
+			blockViewSkin = initScriptFactory(g_blockViewFactory, module, renderer, audio);
+			grenadeSkin = initScriptFactory(g_grenadeFactory, module, renderer, audio);
+			grenadeViewSkin = initScriptFactory(g_grenadeViewFactory, module, renderer, audio);
+
+			switch (player.GetWeaponType()) {
 				case RIFLE_WEAPON:
-					weaponSkin = initScriptFactory(g_rifleFactory, renderer, audio);
-					weaponViewSkin = initScriptFactory(g_rifleViewFactory, renderer, audio);
+					weaponSkin = initScriptFactory(g_rifleFactory, module, renderer, audio);
+					weaponViewSkin = initScriptFactory(g_rifleViewFactory, module, renderer, audio);
 					break;
 				case SMG_WEAPON:
-					weaponSkin = initScriptFactory(g_smgFactory, renderer, audio);
-					weaponViewSkin = initScriptFactory(g_smgViewFactory, renderer, audio);
+					weaponSkin = initScriptFactory(g_smgFactory, module, renderer, audio);
+					weaponViewSkin = initScriptFactory(g_smgViewFactory, module, renderer, audio);
 					break;
 				case SHOTGUN_WEAPON:
-					weaponSkin = initScriptFactory(g_shotgunFactory, renderer, audio);
-					weaponViewSkin = initScriptFactory(g_shotgunViewFactory, renderer, audio);
+					weaponSkin = initScriptFactory(g_shotgunFactory, module, renderer, audio);
+					weaponViewSkin = initScriptFactory(g_shotgunViewFactory, module, renderer, audio);
 					break;
 				default: SPAssert(false);
 			}
 		}
+
 		ClientPlayer::~ClientPlayer() {
 			spadeSkin->Release();
 			blockSkin->Release();
@@ -447,8 +495,8 @@ namespace spades {
 		}
 
 		asIScriptObject* ClientPlayer::initScriptFactory(ScriptFunction& creator,
-			IRenderer& renderer, IAudioDevice& audio) {
-			ScriptContextHandle ctx = creator.Prepare();
+			const std::string& module, IRenderer& renderer, IAudioDevice& audio) {
+			ScriptContextHandle ctx = creator.Prepare(module);
 			ctx->SetArgObject(0, reinterpret_cast<void*>(&renderer));
 			ctx->SetArgObject(1, reinterpret_cast<void*>(&audio));
 			ctx.ExecuteChecked();
@@ -484,7 +532,7 @@ namespace spades {
 			if (aimingDownSight) {
 				// play zoom in sound
 				if (!wasAimingDownSight && !isThirdPerson) {
-					IAudioDevice& audioDevice = client.GetAudioDevice();
+					IAudioDevice& audioDevice = *viewAudio;
 					AudioParam param;
 					param.volume = 0.1F;
 					Handle<IAudioChunk> c =
@@ -538,7 +586,7 @@ namespace spades {
 						client.activeNet->SendTool();
 
 						// play tool change sound
-						IAudioDevice& audioDevice = client.GetAudioDevice();
+						IAudioDevice& audioDevice = *viewAudio;
 						Handle<IAudioChunk> c;
 						switch (currentTool) {
 							case Player::ToolSpade:
@@ -878,7 +926,7 @@ namespace spades {
 		void ClientPlayer::AddToSceneFirstPersonView() {
 			Player& p = player;
 			Weapon& w = p.GetWeapon();
-			IRenderer& renderer = client.GetRenderer();
+			IRenderer& renderer = *viewRenderer;
 			Matrix4 eyeMatrix = GetEyeMatrix();
 			Vector3 vel = p.GetVelocity();
 
@@ -1266,7 +1314,7 @@ namespace spades {
 		void ClientPlayer::AddToSceneThirdPersonView() {
 			Player& p = player;
 			Weapon& w = p.GetWeapon();
-			IRenderer& renderer = client.GetRenderer();
+			IRenderer& renderer = *viewRenderer;
 			World* world = client.GetWorld();
 
 			std::string modelPath = GetModelPath();
@@ -1537,7 +1585,7 @@ namespace spades {
 			if (cg_debugToolSkinAnchors
 				&& p.IsLocalPlayer() && p.IsAlive()
 				&& currentTool == Player::ToolWeapon) {
-				IRenderer& renderer = client.GetRenderer();
+				IRenderer& renderer = *viewRenderer;
 
 				auto drawAxes = [&renderer](Vector3 p) {
 					renderer.AddDebugLine(Vector3{p.x - 0.2F, p.y, p.z},
@@ -1800,8 +1848,8 @@ namespace spades {
 		}
 
 		void ClientPlayer::EjectedBrass() {
-			IRenderer& renderer = client.GetRenderer();
-			IAudioDevice& audioDevice = client.GetAudioDevice();
+			IRenderer& renderer = *viewRenderer;
+			IAudioDevice& audioDevice = *viewAudio;
 			Player& p = player;
 			WeaponType weaponType = p.GetWeaponType();
 

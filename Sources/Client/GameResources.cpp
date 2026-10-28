@@ -18,6 +18,8 @@
 
  */
 
+#include <thread>
+
 #include "ForwardingRenderer.h"
 #include "GameResources.h"
 #include "IAudioDevice.h"
@@ -29,6 +31,7 @@
 #include <Core/FileManager.h>
 #include <Core/GameAsset.h>
 #include <Core/IAudioStream.h>
+#include <Core/TMPUtils.h>
 #include <Core/VoxelModel.h>
 #include <Core/VoxelModelLoader.h>
 
@@ -46,13 +49,25 @@ namespace spades {
 				return audio.CreateSound(path.c_str());
 			}
 
+			// Skin::Scope only reaches the thread that opens it.
+			std::thread::id g_loadThread = std::this_thread::get_id();
+
 			template <class T, class Load>
 			Handle<T> Register(std::map<std::string, Handle<T>>& cache, const std::string& path,
-			                   Load load) {
+			                   const Skin* skin, Load load) {
+				// Checked in every build: a load elsewhere would silently miss the skin.
+				if (std::this_thread::get_id() != g_loadThread)
+					SPRaise("Game assets load on the main thread only: '%s'", path.c_str());
 				auto it = cache.find(path);
 				if (it != cache.end())
 					return it->second;
-				Handle<T> object = load(path);
+				Handle<T> object;
+				{
+					std::unique_ptr<Skin::Scope> scope;
+					if (skin)
+						scope = stmp::make_unique<Skin::Scope>(*skin);
+					object = load(path);
+				}
 				cache[path] = object;
 				return object;
 			}
@@ -60,19 +75,23 @@ namespace spades {
 			/** Draws with a base renderer, and loads through a GameResources. */
 			class GameRenderer : public ForwardingRenderer {
 				Handle<GameResources> resources;
+				Handle<Skin> skin;
 
 			protected:
 				~GameRenderer() {}
 
 			public:
-				GameRenderer(Handle<IRenderer> base, Handle<GameResources> resources)
-				    : ForwardingRenderer(std::move(base)), resources(std::move(resources)) {}
+				GameRenderer(Handle<IRenderer> base, Handle<GameResources> resources,
+				             Handle<Skin> skin)
+				    : ForwardingRenderer(std::move(base)),
+				      resources(std::move(resources)),
+				      skin(std::move(skin)) {}
 
 				Handle<IImage> RegisterImage(const char* filename) override {
-					return resources->RegisterImage(filename);
+					return resources->RegisterImage(filename, skin.GetPointerOrNull());
 				}
 				Handle<IModel> RegisterModel(const char* filename) override {
-					return resources->RegisterModel(filename);
+					return resources->RegisterModel(filename, skin.GetPointerOrNull());
 				}
 				// The game's files are its own: the software's are the base renderer's.
 				std::vector<std::string> GetRegisteredFiles() override { return {}; }
@@ -82,16 +101,18 @@ namespace spades {
 			class GameAudioDevice : public IAudioDevice {
 				Handle<IAudioDevice> base;
 				Handle<GameResources> resources;
+				Handle<Skin> skin;
 
 			protected:
 				~GameAudioDevice() {}
 
 			public:
-				GameAudioDevice(Handle<IAudioDevice> base, Handle<GameResources> resources)
-				    : base(std::move(base)), resources(std::move(resources)) {}
+				GameAudioDevice(Handle<IAudioDevice> base, Handle<GameResources> resources,
+				                Handle<Skin> skin)
+				    : base(std::move(base)), resources(std::move(resources)), skin(std::move(skin)) {}
 
 				Handle<IAudioChunk> RegisterSound(const char* name) override {
-					return resources->RegisterSound(name);
+					return resources->RegisterSound(name, skin.GetPointerOrNull());
 				}
 				std::vector<std::string> GetRegisteredFiles() override { return {}; }
 				Handle<IAudioChunk> CreateSound(const char* name) override {
@@ -123,35 +144,68 @@ namespace spades {
 
 		GameResources::~GameResources() {}
 
-		Handle<IImage> GameResources::RegisterImage(const std::string& path) {
+		GameResources::Cache& GameResources::GetCache(Skin* skin, const std::string& path) {
+			if (!skin || !skin->Has(path))
+				return shared;
+			auto& entry = skinned[skin];
+			if (!entry.first)
+				entry.first = Handle<Skin>(*skin);
+			return entry.second;
+		}
+
+		Handle<IImage> GameResources::RegisterImage(const std::string& path, Skin* skin) {
 			SPADES_MARK_FUNCTION();
 			// Not a file, such as "*white": the renderer makes it, once.
 			if (renderer->IsBuiltInImage(path.c_str()))
 				return renderer->RegisterImage(path.c_str());
-			return Register(images, path,
+			Cache& cache = GetCache(skin, path);
+			const Skin* from = &cache == &shared ? nullptr : skin;
+			return Register(cache.images, path, from,
 			                [&](const std::string& p) { return LoadImage(*renderer, p); });
 		}
 
-		Handle<IModel> GameResources::RegisterModel(const std::string& path) {
+		Handle<IModel> GameResources::RegisterModel(const std::string& path, Skin* skin) {
 			SPADES_MARK_FUNCTION();
-			return Register(models, path,
+			Cache& cache = GetCache(skin, path);
+			const Skin* from = &cache == &shared ? nullptr : skin;
+			return Register(cache.models, path, from,
 			                [&](const std::string& p) { return LoadModel(*renderer, p); });
 		}
 
-		Handle<IAudioChunk> GameResources::RegisterSound(const std::string& path) {
+		Handle<IAudioChunk> GameResources::RegisterSound(const std::string& path, Skin* skin) {
 			SPADES_MARK_FUNCTION();
-			return Register(sounds, path,
+			Cache& cache = GetCache(skin, path);
+			const Skin* from = &cache == &shared ? nullptr : skin;
+			return Register(cache.sounds, path, from,
 			                [&](const std::string& p) { return LoadSound(*audio, p); });
 		}
 
-		Handle<IRenderer> GameResources::CreateRenderer() {
-			return Handle<GameRenderer>::New(renderer, Handle<GameResources>(*this))
+		Handle<IRenderer> GameResources::CreateRenderer(Handle<Skin> skin) {
+			return Handle<GameRenderer>::New(renderer, Handle<GameResources>(*this), std::move(skin))
 			  .Cast<IRenderer>();
 		}
 
-		Handle<IAudioDevice> GameResources::CreateAudioDevice() {
-			return Handle<GameAudioDevice>::New(audio, Handle<GameResources>(*this))
+		Handle<IAudioDevice> GameResources::CreateAudioDevice(Handle<Skin> skin) {
+			return Handle<GameAudioDevice>::New(audio, Handle<GameResources>(*this),
+			                                    std::move(skin))
 			  .Cast<IAudioDevice>();
+		}
+
+		void GameResources::Preload(Skin& skin) {
+			SPADES_MARK_FUNCTION();
+
+			for (const std::string& path : skin.GetAssets()) {
+				try {
+					switch (GetGameAssetKind(path)) {
+						case GameAssetKind::Image: RegisterImage(path, &skin); break;
+						case GameAssetKind::Model: RegisterModel(path, &skin); break;
+						case GameAssetKind::Sound: RegisterSound(path, &skin); break;
+						default: break;
+					}
+				} catch (const std::exception& ex) {
+					SPRaise("%s: %s", path.c_str(), ex.what());
+				}
+			}
 		}
 
 		void GameResources::CheckFile(const std::string& path) {

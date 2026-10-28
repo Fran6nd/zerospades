@@ -22,10 +22,12 @@
 
 #include <map>
 #include <string>
+#include <utility>
 
 #include "IAudioChunk.h"
 #include "IImage.h"
 #include "IModel.h"
+#include "Skin.h"
 #include <Core/RefCountedObject.h>
 
 namespace spades {
@@ -46,15 +48,27 @@ namespace spades {
 		public:
 			GameResources(Handle<IRenderer> renderer, Handle<IAudioDevice> audio);
 
-			/** Loads `path` once and shares it. */
-			Handle<IImage> RegisterImage(const std::string& path);
-			Handle<IModel> RegisterModel(const std::string& path);
-			Handle<IAudioChunk> RegisterSound(const std::string& path);
+			/**
+			 * Loads `path` once and shares it. With a `skin` that has its own `path`,
+			 * the skin's is loaded, once, and shared by that skin's players.
+			 */
+			Handle<IImage> RegisterImage(const std::string& path, Skin* skin = nullptr);
+			Handle<IModel> RegisterModel(const std::string& path, Skin* skin = nullptr);
+			Handle<IAudioChunk> RegisterSound(const std::string& path, Skin* skin = nullptr);
 
-			/** A renderer that draws with the base one and loads through this set. */
-			Handle<IRenderer> CreateRenderer();
-			/** An audio device that plays with the base one and loads through this set. */
-			Handle<IAudioDevice> CreateAudioDevice();
+			/**
+			 * A renderer that draws with the base one and loads through this set,
+			 * seeing `skin` on top if there is one.
+			 */
+			Handle<IRenderer> CreateRenderer(Handle<Skin> skin = {});
+			/**
+			 * An audio device that plays with the base one and loads through this
+			 * set, seeing `skin` on top if there is one.
+			 */
+			Handle<IAudioDevice> CreateAudioDevice(Handle<Skin> skin = {});
+
+			/** Loads every asset of `skin`, so wearing it loads nothing. Raises on the first that fails. */
+			void Preload(Skin& skin);
 
 			/**
 			 * Checks the game asset at `path` loads, without making anything of it,
@@ -69,11 +83,21 @@ namespace spades {
 			~GameResources();
 
 		private:
+			struct Cache {
+				std::map<std::string, Handle<IImage>> images;
+				std::map<std::string, Handle<IModel>> models;
+				std::map<std::string, Handle<IAudioChunk>> sounds;
+			};
+
 			Handle<IRenderer> renderer;
 			Handle<IAudioDevice> audio;
-			std::map<std::string, Handle<IImage>> images;
-			std::map<std::string, Handle<IModel>> models;
-			std::map<std::string, Handle<IAudioChunk>> sounds;
+			Cache shared;
+			// The files skins have their own of, by skin: a skin loaded again under
+			// the same name is another skin.
+			std::map<const Skin*, std::pair<Handle<Skin>, Cache>> skinned;
+
+			/** Where `path`, loaded for `skin`, is held. */
+			Cache& GetCache(Skin* skin, const std::string& path);
 		};
 	} // namespace client
 } // namespace spades
