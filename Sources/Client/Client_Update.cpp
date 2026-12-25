@@ -1871,6 +1871,10 @@ namespace spades {
 		void Client::GrenadeExploded(const Grenade& g) {
 			SPADES_MARK_FUNCTION();
 
+			// Alone, nobody else digs the crater or counts the wounded.
+			if (localNet)
+				localNet->GrenadeExploded(g);
+
 			const auto& origin = g.GetPosition();
 
 			if (origin.z >= 63.0F) {

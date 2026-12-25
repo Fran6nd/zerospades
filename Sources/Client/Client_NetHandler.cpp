@@ -139,7 +139,7 @@ namespace spades {
 			followAndFreeCameraState.pitch = DEG2RAD(89);
 
 			// welcome players (skip during demo playback)
-			if (!IsDemoMode())
+			if (!IsDemoMode() && !IsLocalMode())
 				centerMessageView->AddMessage(_Tr("Client", "Welcome to the server, {0}!", playerName));
 
 			// play intro sound

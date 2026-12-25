@@ -48,6 +48,8 @@ namespace spades {
 	 * is how a file given on the command line or by the desktop gets there. */
 	void StartMainScreen(const std::string& openDocumentPath = std::string());
 	void StartDemoReplay(const std::string& demoPath);
+	/** Starts a game played alone on the given map, with no server. */
+	void StartLocalGame(const std::string& mapPath);
 
 	/** Relaunch the program with --open-mods, then exit the current process. */
 	void RelaunchForMods();

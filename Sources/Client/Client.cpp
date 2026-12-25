@@ -81,8 +81,10 @@ namespace spades {
 
 		Client::Client(Handle<IRenderer> r, Handle<IAudioDevice> audioDev,
 					   const ServerAddress& host, Handle<FontManager> fontManager,
-					   const std::string& demoPath)
-			: activeNet(nullptr),
+					   const std::string& demoPath,
+					   std::shared_ptr<const LocalGameSetup> localSetup)
+			: localSetup(std::move(localSetup)),
+			  activeNet(nullptr),
 			  demoFilePath(demoPath),
 			  playerName(StripNewlines(cg_playerName.operator std::string()).substr(0, 15)),
 			  logStream(nullptr),
@@ -372,6 +374,11 @@ namespace spades {
 			if (demoNet) {
 				SPLog("Closing demo playback");
 				demoNet.reset();
+			}
+
+			if (localNet) {
+				SPLog("Closing the local game");
+				localNet.reset();
 			}
 
 			SPLog("Disconnected");
@@ -719,6 +726,10 @@ namespace spades {
 				if (!demoNet->OpenDemo(demoFilePath))
 					SPRaise("Failed to open demo file: %s", demoFilePath.c_str());
 				activeNet = demoNet.get();
+			} else if (this->localSetup) {
+				SPLog("Starting a local game on '%s'", this->localSetup->mapPath.c_str());
+				localNet = stmp::make_unique<LocalNetClient>(*this, *this->localSetup);
+				activeNet = localNet.get();
 			} else {
 				SPLog("Started connecting to '%s'", hostStr.c_str());
 
@@ -860,7 +871,7 @@ namespace spades {
 		void Client::CommitPieSlice(const PieSlice& slice, int targetPlayerId) {
 			SPADES_MARK_FUNCTION();
 
-			if (!net || !world)
+			if (IsDemoMode() || !world)
 				return;
 
 			// A blank slice cannot be chosen; anything else is a chat line, an empty
@@ -868,7 +879,7 @@ namespace spades {
 			// its leading /, on either channel.
 			if (slice.IsBlank())
 				return;
-			net->SendChatUTF8(ExpandPieText(slice.text, targetPlayerId, pieMenuAim),
+			activeNet->SendChatUTF8(ExpandPieText(slice.text, targetPlayerId, pieMenuAim),
 							  slice.global);
 		}
 

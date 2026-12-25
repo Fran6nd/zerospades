@@ -278,6 +278,33 @@ namespace spades {
 		runner.RunProtected();
 	}
 
+	void StartLocalGame(const std::string& mapPath) {
+		class LocalRunner : public spades::gui::Runner {
+			std::shared_ptr<client::LocalGameSetup> setup;
+
+		protected:
+			spades::gui::View* CreateView(spades::client::IRenderer* renderer,
+			                              spades::client::IAudioDevice* audio) override {
+				auto fontManager = Handle<client::FontManager>::New(renderer);
+				auto innerView = Handle<client::Client>::New(
+				    renderer, audio, ServerAddress(), fontManager, std::string(), setup);
+				return new spades::gui::ConsoleScreen(renderer, audio, fontManager,
+				                                      std::move(innerView).Cast<gui::View>());
+			}
+
+		public:
+			LocalRunner(const std::string& path)
+			    : setup(std::make_shared<client::LocalGameSetup>()) {
+				setup->mapPath = path;
+				// Straight into the map: the team and weapon can still be changed
+				// from the limbo menu.
+				setup->joinTeam = 0;
+			}
+		};
+		LocalRunner runner(mapPath);
+		runner.RunProtected();
+	}
+
 	void StartMainScreen(const std::string& openDocumentPath) {
 		class ConcreteRunner : public spades::gui::Runner {
 		public:
@@ -865,6 +892,11 @@ int main(int argc, char** argv) {
 
 			SPLog("Starting demo replay: %s", g_commandLine.replayPath.c_str());
 			spades::StartDemoReplay(g_commandLine.replayPath);
+		} else if (!g_commandLine.localMapPath.empty()) {
+			splashWindow.reset();
+
+			SPLog("Starting a local game: %s", g_commandLine.localMapPath.c_str());
+			spades::StartLocalGame(g_commandLine.localMapPath);
 		} else if (g_commandLine.serverAddress.empty()) {
 			// A file to open is a destination of its own: the setup window would
 			// only stand between the player and the file they asked for.

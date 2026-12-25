@@ -30,6 +30,7 @@
 
 #include "ClientCameraMode.h"
 #include "DemoNetClient.h"
+#include "LocalNetClient.h"
 #include "FlashlightBudget.h"
 #include "INetClient.h"
 #include "NetClient.h"
@@ -115,7 +116,12 @@ namespace spades {
 
 			std::unique_ptr<NetClient> net;
 			std::unique_ptr<DemoNetClient> demoNet;
-			INetClient* activeNet; // points to net.get() or demoNet.get(), never null after DoInit
+			// The peer of a game played alone, with no server behind it.
+			std::unique_ptr<LocalNetClient> localNet;
+			std::shared_ptr<const LocalGameSetup> localSetup;
+			// Points to net.get(), demoNet.get() or localNet.get(); never null after the
+			// constructor.
+			INetClient* activeNet;
 			std::string demoFilePath;
 
 			// Seek-key hold state.
@@ -759,7 +765,8 @@ namespace spades {
 		public:
 			Client(Handle<IRenderer>, Handle<IAudioDevice>,
 				const ServerAddress& host, Handle<FontManager>,
-				const std::string& demoPath = "");
+				const std::string& demoPath = "",
+				std::shared_ptr<const LocalGameSetup> localSetup = nullptr);
 
 			bool HasLocalPlayer();
 			bool IsDemoMode() const { return demoNet != nullptr; }
@@ -768,6 +775,9 @@ namespace spades {
 				return demoNet != nullptr && demoNet->IsPaused() && demoHudVisible;
 			}
 			DemoNetClient* GetDemoNetClient() { return demoNet.get(); }
+			/** True for a game played alone, which has no server behind it. */
+			bool IsLocalMode() const { return localNet != nullptr; }
+			LocalNetClient* GetLocalNetClient() { return localNet.get(); }
 			void ReloadDemo();
 
 			const std::string& GetServerName() const { return serverName; }

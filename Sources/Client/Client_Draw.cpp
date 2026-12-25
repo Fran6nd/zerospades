@@ -2891,7 +2891,9 @@ namespace spades {
 			return StatsLayout::Corner;
 		}
 
-		bool Client::ShowsNetworkStats() { return !IsDemoMode() && !netgraphVisible; }
+		bool Client::ShowsNetworkStats() {
+			return !IsDemoMode() && !IsLocalMode() && !netgraphVisible;
+		}
 
 		namespace {
 			// Layout of the stats text. Shared by DrawStats and GetStatsCornerHeight so

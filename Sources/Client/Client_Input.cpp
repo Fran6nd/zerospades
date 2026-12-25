@@ -875,7 +875,7 @@ namespace spades {
 				}
 
 				// demo record toggle accessible for both players and spectators
-				if (CheckKey(cg_keyDemoRecord, name) && down && !isDemoMode) {
+				if (CheckKey(cg_keyDemoRecord, name) && down && net) {
 					if (net->IsDemoRecording()) {
 						net->StopDemoRecording();
 						ShowAlert(_Tr("Client", "Recording stopped"), AlertType::Notice);
@@ -1118,7 +1118,7 @@ namespace spades {
 				} else if (CheckKey(cg_keyFlashlight, name) && down) {
 					// spectators and dead players shouldn't be able to toggle the flashlight
 					if (!localPlayerIsSpectator && localPlayerIsAlive) {
-						if (net->IsFlashlightSynchronized()) {
+						if (net && net->IsFlashlightSynchronized()) {
 							// The switch the server relays back lights it.
 							net->SendFlashlight(!p.IsFlashlightOn());
 						} else {

@@ -37,6 +37,8 @@ namespace spades {
 		ProtocolVersion protocolVersion = ProtocolVersion::v075;
 		/** A demo to play back (--replay). */
 		std::string replayPath;
+		/** A map to play alone on, with no server (--local-map). */
+		std::string localMapPath;
 		/** A file to open in its editor (--open, or the file on its own). */
 		std::string openDocument;
 

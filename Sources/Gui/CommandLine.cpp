@@ -59,6 +59,12 @@ namespace spades {
 				   c.replayPath = v[0];
 				   return std::string();
 			   }},
+			  {"--local-map", nullptr, "FILE", 1,
+			   "play alone on a map (.vxl), with no server",
+			   [](CommandLine& c, const std::vector<std::string>& v) {
+				   c.localMapPath = v[0];
+				   return std::string();
+			   }},
 			  {"--open", nullptr, "FILE", 1,
 			   "open a file in its editor, skipping the menus. A file\n"
 			   "given on its own does the same, which is what a file\n"
@@ -275,10 +281,11 @@ namespace spades {
 		int starts = 0;
 		starts += out.serverAddress.empty() ? 0 : 1;
 		starts += out.replayPath.empty() ? 0 : 1;
+		starts += out.localMapPath.empty() ? 0 : 1;
 		starts += out.openDocument.empty() ? 0 : 1;
 		if (starts > 1) {
-			Error("Give one thing to start at most: a server address, --replay or a file to "
-			      "open");
+			Error("Give one thing to start at most: a server address, --replay, --local-map or a "
+			      "file to open");
 			return CommandLineResult::Error;
 		}
 		if (versionGiven && out.serverAddress.empty()) {
