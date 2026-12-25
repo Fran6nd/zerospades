@@ -18,7 +18,10 @@
 
  */
 
+#include <algorithm>
+#include <cstring>
 #include <exception>
+#include <string>
 
 #include "GameMap.h"
 #include "GameMapLoader.h"
@@ -28,9 +31,52 @@
 #include <Core/IRunnable.h>
 #include <Core/PipeStream.h>
 #include <Core/Thread.h>
+#include <ngmap/ngmap.h>
 
 namespace spades {
 	namespace client {
+
+		namespace {
+			/** The most compressed map data accepted; a 512x512x64 map takes a few MB at worst. */
+			constexpr std::size_t kMaxNGMapSize = 64 * 1024 * 1024;
+
+			/** Reads `head`, then the rest of `base`. */
+			class PrefixedStream : public IStream {
+				std::string head;
+				std::size_t headPos = 0;
+				IStream& base;
+
+			public:
+				PrefixedStream(std::string head, IStream& base) : head{std::move(head)}, base(base) {}
+
+				int ReadByte() override {
+					unsigned char c;
+					return Read(&c, 1) == 1 ? c : -1;
+				}
+
+				std::size_t Read(void* out, std::size_t bytes) override {
+					if (headPos == head.size())
+						return base.Read(out, bytes);
+					const std::size_t n = std::min(bytes, head.size() - headPos);
+					std::memcpy(out, head.data() + headPos, n);
+					headPos += n;
+					return n == bytes ? n : n + base.Read(static_cast<char*>(out) + n, bytes - n);
+				}
+			};
+
+			std::string ReadUpTo(IStream& stream, std::size_t bytes) {
+				std::string out(bytes, '\0');
+				std::size_t len = 0;
+				while (len < bytes) {
+					const std::size_t n = stream.Read(&out[len], bytes - len);
+					if (n == 0)
+						break;
+					len += n;
+				}
+				out.resize(len);
+				return out;
+			}
+		} // namespace
 
 		struct GameMapLoader::Result {
 			// The following fields are mutually exclusive.
@@ -51,10 +97,32 @@ namespace spades {
 				auto result = stmp::make_unique<Result>();
 
 				try {
-					DeflateStream inflate(rawDataReader.get(), CompressModeDecompress, false);
+					GameMap* gameMapPtr;
 
-					GameMap* gameMapPtr =
-					  GameMap::Load(&inflate, [this](int x) { HandleProgress(x); });
+					// The data is a zlib stream of VXL or, from a server that knows we read it
+					// (`ExtensionTypeNGMap`), an ngmap. The first bytes tell which.
+					std::string head = ReadUpTo(*rawDataReader, 4);
+					if (ngmap_version(reinterpret_cast<const uint8_t*>(head.data()), head.size()) ==
+					    NGMAP_VERSION_ZSTD) {
+						// Decoded in one go once it has all arrived: a map takes some 30 ms
+						std::string data = std::move(head);
+						for (;;) {
+							const std::string more = ReadUpTo(*rawDataReader, 65536);
+							if (more.empty())
+								break;
+							if (data.size() + more.size() > kMaxNGMapSize)
+								SPRaise("The map data is too large");
+							data += more;
+						}
+						gameMapPtr = GameMap::LoadNGMap(data);
+						HandleProgress(GameMap::DefaultWidth * GameMap::DefaultHeight);
+					} else {
+						PrefixedStream raw{std::move(head), *rawDataReader};
+						DeflateStream inflate(&raw, CompressModeDecompress, false);
+
+						gameMapPtr =
+						  GameMap::Load(&inflate, [this](int x) { HandleProgress(x); });
+					}
 
 					result->gameMap = Handle<GameMap>{gameMapPtr, false};
 				} catch (...) {

@@ -25,6 +25,7 @@
 #include <functional>
 #include <list>
 #include <mutex>
+#include <string>
 
 #include <Core/Debug.h>
 #include <Core/Math.h>
@@ -57,6 +58,13 @@ namespace spades {
 			 *					 (up to `DefaultWidth * DefaultHeight`).
 			 */
 			static GameMap* Load(IStream*, std::function<void(int)> onProgress = {});
+
+			/**
+			 * Construct a `GameMap` from an ngmap stream, a compressed form of the same terrain
+			 * data (Sources/ngmap). Throws when the data is malformed or the map is not
+			 * `DefaultWidth` x `DefaultHeight` x `DefaultDepth`.
+			 */
+			static GameMap* LoadNGMap(const std::string& data);
 
 			void Save(IStream*);
 
