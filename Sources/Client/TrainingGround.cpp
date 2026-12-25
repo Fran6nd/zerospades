@@ -337,6 +337,7 @@ namespace spades {
 				float praiseTime = 0.0F;
 				float sinceRestock = 100.0F;
 				float clock = 0.0F;
+				float lastRefusalHint = -100.0F;
 
 				// What the current step has seen so far.
 				float rawLookY = 0.0F;
@@ -576,6 +577,15 @@ namespace spades {
 									 c.y >= kCorridorY0 && c.y <= kCorridorY1 && c.z >= kWallTop &&
 									 c.z < kGround;
 					return earthWall || laidBlocks.count(CellKey(c)) != 0;
+				}
+
+				/** Said for the spade only: a bullet stopped by a wall needs no
+				 * explaining, and on the range it would never stop being said. */
+				void DestroyRefused(Player& p, IntVector3) override {
+					if (!p.IsToolSpade() || clock - lastRefusalHint < 2.5F)
+						return;
+					lastRefusalHint = clock;
+					GetClient().ShowNotice(_Tr("Client", "You can't dig here."));
 				}
 
 				void Pinged(Vector3, const std::string&) override {

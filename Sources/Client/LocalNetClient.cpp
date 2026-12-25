@@ -542,15 +542,24 @@ namespace spades {
 				return;
 			}
 
+			bool refused = false;
 			cells.erase(std::remove_if(cells.begin(), cells.end(),
 									   [&](const IntVector3& c) {
-										   return !map->IsValidMapCoord(c.x, c.y, c.z) ||
-												  !map->IsSolid(c.x, c.y, c.z) ||
-												  !CanDestroyBlock(c);
+										   if (!map->IsValidMapCoord(c.x, c.y, c.z) ||
+											   !map->IsSolid(c.x, c.y, c.z))
+											   return true;
+										   if (!CanDestroyBlock(c)) {
+											   refused = true;
+											   return true;
+										   }
+										   return false;
 									   }),
 						cells.end());
-			if (cells.empty())
+			if (cells.empty()) {
+				if (refused)
+					DestroyRefused(*player, pos);
 				return;
+			}
 
 			std::vector<IntVector3> destroyed = cells;
 			world->DestroyBlock(destroyed);

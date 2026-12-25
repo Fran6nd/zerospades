@@ -198,6 +198,9 @@ namespace spades {
 			/** Whether a block may be removed, by a tool, a shot or a grenade. A
 			 * game with walls it relies on says no for those. */
 			virtual bool CanDestroyBlock(const IntVector3&) { return true; }
+			/** The player tried to remove blocks and `CanDestroyBlock` kept every
+			 * one of them standing. */
+			virtual void DestroyRefused(Player&, IntVector3 position) {}
 			/** The player has started reloading. */
 			virtual void ReloadStarted() {}
 			virtual void PlayerInputChanged(PlayerInput) {}
