@@ -22,6 +22,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,7 +35,10 @@
 namespace spades {
 	namespace client {
 		class Client;
+		class FontManager;
 		class GameMap;
+		class IRenderer;
+		class LocalNetClient;
 		class Grenade;
 		class Player;
 		class World;
@@ -62,9 +66,23 @@ namespace spades {
 			/** Where the player's feet land, or the top of the map's centre when
 			 * not given. */
 			stmp::optional<Vector3> spawn;
+			/** The way the player looks as they spawn. */
+			Vector3 facing = MakeVector3(1.0F, 0.0F, 0.0F);
 
 			/** Seconds a dead player waits before coming back. */
 			int respawnDelay = 2;
+
+			/** Whether players joining a team are announced, as on a server. A game
+			 * that fills its map with dummies has nothing to announce. */
+			bool announcePlayers = true;
+
+			/**
+			 * Makes the peer that runs the game, for a game that needs more than
+			 * the plain one: its own map, its own rules, its own HUD. Empty for a
+			 * plain `LocalNetClient`.
+			 */
+			std::function<std::unique_ptr<LocalNetClient>(Client&, const LocalGameSetup&)>
+			  makePeer;
 		};
 
 		/**
@@ -92,12 +110,22 @@ namespace spades {
 			 *
 			 * @return its player id, or `-1` when there is no world yet or no slot.
 			 */
-			int AddDummy(int team, Vector3 feet, const std::string& name,
+			int AddDummy(int team, Vector3 feet, Vector3 facing, const std::string& name,
 						 WeaponType weapon = RIFLE_WEAPON);
 
 			/** Called by `Client` as a grenade goes off, which is when a server
 			 * would have dug its crater and hurt who stood near. */
 			void GrenadeExploded(const Grenade&);
+
+			// ── What `Client` offers the game first ─────────────────────────
+			/** A key or button, before the client acts on it. Return `true` to
+			 * keep it from the client. */
+			virtual bool KeyEvent(const std::string& name, bool down) { return false; }
+			/** The mouse as it moved while the player was looking around, before
+			 * sensitivity and inversion are applied. */
+			virtual void MouseMoved(float dx, float dy) {}
+			/** Drawn over the player's HUD. */
+			virtual void DrawHud(IRenderer&, FontManager&) {}
 
 			// ── INetClient ──────────────────────────────────────────────────
 			NetClientStatus GetStatus() override { return status; }
@@ -122,8 +150,8 @@ namespace spades {
 			// and there is nobody to tell.
 			void SendPosition(Vector3) override {}
 			void SendOrientation(Vector3) override {}
-			void SendPlayerInput(PlayerInput) override {}
-			void SendWeaponInput(WeaponInput) override {}
+			void SendPlayerInput(PlayerInput) override;
+			void SendWeaponInput(WeaponInput) override;
 			void SendHit(int targetPlayerId, HitType) override;
 			// `Player` adds its own grenade to the world as it throws it.
 			void SendGrenade(const Grenade&) override {}
@@ -159,10 +187,36 @@ namespace spades {
 			/** The player has said something in chat. Return `true` to keep the
 			 * line out of the chat window. */
 			virtual bool ChatSent(const std::string&, bool global) { return false; }
+			/** Once a frame, after the peer's own work. */
+			virtual void Update(float dt) {}
+			/** The player has hit someone, friend or foe, hurt or not. */
+			virtual void HitScored(Player& target, HitType) {}
+			/** A grenade has gone off there. */
+			virtual void GrenadeWentOff(const Grenade&) {}
+			/** The player has started reloading. */
+			virtual void ReloadStarted() {}
+			virtual void PlayerInputChanged(PlayerInput) {}
+			virtual void WeaponInputChanged(WeaponInput) {}
+
+			/** The map the game is played on. The default loads `setup.mapPath`,
+			 * or makes flat ground when it is empty. */
+			virtual Handle<GameMap> LoadMap();
 
 			Client& GetClient() { return client; }
 			World* GetWorld();
+			/** The local player, when there is one in the world. */
+			stmp::optional<Player&> GetLocalPlayer();
 			int GetLocalPlayerId() const { return kLocalPlayerId; }
+			bool IsDummy(int playerId) const;
+
+			/** Where the player comes back from now on. */
+			void SetSpawn(Vector3 feet) { setup.spawn = feet; }
+			/** Stands a dummy somewhere else, at once. */
+			void MoveDummy(int playerId, Vector3 feet);
+			/** Fills the player's health, ammunition, grenades and blocks. */
+			void RestockLocalPlayer();
+			void Hurt(int victimId, int attackerId, int damage, KillType, Vector3 source);
+			void Kill(int victimId, int attackerId, KillType);
 
 		private:
 			static constexpr int kLocalPlayerId = 0;
@@ -174,6 +228,7 @@ namespace spades {
 				int team = 0;
 				WeaponType weapon = RIFLE_WEAPON;
 				Vector3 feet = {0.0F, 0.0F, 0.0F};
+				Vector3 facing = {1.0F, 0.0F, 0.0F};
 				int health = 100;
 				/** World time the player comes back at, or negative while alive. */
 				float respawnAt = -1.0F;
@@ -192,12 +247,9 @@ namespace spades {
 			float reloadAt = -1.0F;
 
 			void Start();
-			Handle<GameMap> LoadMap();
 			Vector3 DefaultSpawn();
 
 			void Spawn(int playerId);
-			void Hurt(int victimId, int attackerId, int damage, KillType, Vector3 source);
-			void Kill(int victimId, int attackerId, KillType);
 			void UpdateReload();
 		};
 	} // namespace client

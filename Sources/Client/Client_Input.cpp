@@ -226,6 +226,9 @@ namespace spades {
 				case ClientCameraMode::FirstPersonLocal: {
 					SPAssert(world);
 
+					if (localNet)
+						localNet->MouseMoved(x, y);
+
 					stmp::optional<Player&> maybePlayer = world->GetLocalPlayer();
 					SPAssert(maybePlayer);
 
@@ -395,6 +398,12 @@ namespace spades {
 				}
 				return;
 			}
+
+			// A game played alone sees a key before the client does, except Escape,
+			// which always leads out, and while a menu has the keyboard.
+			if (localNet && world && name != "Escape" && !IsLimboViewActive() &&
+				localNet->KeyEvent(name, down))
+				return;
 
 			if (name == "Escape") {
 				if (down) {

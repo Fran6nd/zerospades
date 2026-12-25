@@ -2776,6 +2776,10 @@ namespace spades {
 					DrawDemoPlaybackHUD();
 				if (net && net->IsDemoRecording())
 					DrawRecordingIndicator();
+				// What a game played alone has to say goes over the player's HUD, and
+				// under the limbo menu.
+				if (localNet && !scriptedUI->NeedsInput())
+					localNet->DrawHud(*renderer, *fontManager);
 
 				if (cg_stats)
 					DrawStats();

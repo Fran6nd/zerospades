@@ -39,6 +39,10 @@ namespace spades {
 		std::string replayPath;
 		/** A map to play alone on, with no server (--local-map). */
 		std::string localMapPath;
+		/** Start the tutorial (--tutorial). */
+		bool tutorial = false;
+		/** Start the shooting range (--range). */
+		bool range = false;
 		/** A file to open in its editor (--open, or the file on its own). */
 		std::string openDocument;
 

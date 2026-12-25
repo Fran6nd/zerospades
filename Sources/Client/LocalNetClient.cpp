@@ -82,6 +82,40 @@ namespace spades {
 
 		World* LocalNetClient::GetWorld() { return client.GetWorld(); }
 
+		stmp::optional<Player&> LocalNetClient::GetLocalPlayer() {
+			World* world = GetWorld();
+			return world ? world->GetPlayer(kLocalPlayerId) : stmp::optional<Player&>();
+		}
+
+		bool LocalNetClient::IsDummy(int playerId) const {
+			return playerId >= 0 && playerId < static_cast<int>(slots.size()) &&
+				   slots[static_cast<size_t>(playerId)].used &&
+				   slots[static_cast<size_t>(playerId)].dummy;
+		}
+
+		void LocalNetClient::MoveDummy(int playerId, Vector3 feet) {
+			if (!IsDummy(playerId))
+				return;
+			slots[static_cast<size_t>(playerId)].feet = feet;
+			auto player = GetWorld()->GetPlayer(playerId);
+			if (player && player->IsAlive()) {
+				feet.z -= 2.4F;
+				player->SetPosition(feet);
+			}
+		}
+
+		void LocalNetClient::RestockLocalPlayer() {
+			auto player = GetLocalPlayer();
+			if (!player || !player->IsAlive())
+				return;
+			slots[kLocalPlayerId].health = 100;
+			reloadAt = -1.0F;
+			player->Restock();
+		}
+
+		void LocalNetClient::SendPlayerInput(PlayerInput input) { PlayerInputChanged(input); }
+		void LocalNetClient::SendWeaponInput(WeaponInput input) { WeaponInputChanged(input); }
+
 		Handle<GameMap> LocalNetClient::LoadMap() {
 			SPADES_MARK_FUNCTION();
 
@@ -142,7 +176,7 @@ namespace spades {
 				SendJoin(setup.joinTeam, setup.weapon, std::string(), 0);
 		}
 
-		void LocalNetClient::DoEvents(float) {
+		void LocalNetClient::DoEvents(float dt) {
 			SPADES_MARK_FUNCTION();
 
 			if (status == NetClientStatusNotConnected)
@@ -171,6 +205,8 @@ namespace spades {
 				if (slot.used && slot.respawnAt >= 0.0F && now >= slot.respawnAt)
 					Spawn(static_cast<int>(i));
 			}
+
+			Update(dt);
 		}
 
 		// ── Players ─────────────────────────────────────────────────────────
@@ -184,6 +220,12 @@ namespace spades {
 
 			Slot& slot = slots[static_cast<size_t>(playerId)];
 			bool isLocal = playerId == kLocalPlayerId;
+			// The player comes back where the game last said to, which may have
+			// moved since they joined.
+			if (isLocal) {
+				slot.feet = setup.spawn ? *setup.spawn : DefaultSpawn();
+				slot.facing = setup.facing;
+			}
 			bool hadPlayer = static_cast<bool>(world->GetPlayer(playerId));
 
 			auto p = stmp::make_unique<Player>(*world, playerId, slot.weapon, slot.team);
@@ -192,6 +234,7 @@ namespace spades {
 			Vector3 pos = slot.feet;
 			pos.z -= 2.4F;
 			p->SetPosition(pos);
+			p->SetOrientation(slot.facing);
 			world->SetPlayer(playerId, std::move(p));
 
 			slot.health = 100;
@@ -210,7 +253,7 @@ namespace spades {
 				player.SetHeldBlockColor(blockColor);
 			}
 
-			if (!hadPlayer)
+			if (!hadPlayer && setup.announcePlayers)
 				client.PlayerJoinedTeam(player);
 			client.PlayerSpawned(player);
 
@@ -220,8 +263,8 @@ namespace spades {
 			PlayerSpawned(player);
 		}
 
-		int LocalNetClient::AddDummy(int team, Vector3 feet, const std::string& name,
-									 WeaponType weapon) {
+		int LocalNetClient::AddDummy(int team, Vector3 feet, Vector3 facing,
+									 const std::string& name, WeaponType weapon) {
 			SPADES_MARK_FUNCTION();
 
 			World* world = GetWorld();
@@ -239,6 +282,7 @@ namespace spades {
 				slot.team = team;
 				slot.weapon = weapon;
 				slot.feet = feet;
+				slot.facing = facing;
 
 				int id = static_cast<int>(i);
 				world->GetPlayerPersistent(id).name = name;
@@ -261,6 +305,7 @@ namespace spades {
 			slot.team = team;
 			slot.weapon = weapon;
 			slot.feet = setup.spawn ? *setup.spawn : DefaultSpawn();
+			slot.facing = setup.facing;
 
 			if (!name.empty())
 				world->GetPlayerPersistent(kLocalPlayerId).name = name;
@@ -372,6 +417,8 @@ namespace spades {
 			auto target = world->GetPlayer(targetPlayerId);
 			if (!attacker || !target || !attacker->IsAlive())
 				return;
+			HitScored(*target, type);
+
 			// No friendly fire, the default of a server.
 			if (attacker->GetTeamId() == target->GetTeamId())
 				return;
@@ -395,6 +442,8 @@ namespace spades {
 			World* world = GetWorld();
 			if (!world || !started)
 				return;
+
+			GrenadeWentOff(grenade);
 
 			const auto& map = world->GetMap();
 			Vector3 origin = grenade.GetPosition();
@@ -557,6 +606,7 @@ namespace spades {
 				return;
 
 			reloadAt = world->GetTime() + weapon.GetReloadTime();
+			ReloadStarted();
 		}
 
 		void LocalNetClient::UpdateReload() {

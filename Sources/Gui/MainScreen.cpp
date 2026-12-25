@@ -26,6 +26,7 @@
 #include <Client/Fonts.h>
 #include <Client/IAudioDevice.h>
 #include <Client/IRenderer.h>
+#include <Client/TrainingGround.h>
 #include <Core/Exception.h>
 #include <Core/Settings.h>
 #include <Core/Strings.h>
@@ -374,6 +375,21 @@ namespace spades {
 				            .Cast<View>();
 			} catch (const std::exception& ex) {
 				SPLog("[!] Error starting demo playback: %s", ex.what());
+				return ex.what();
+			}
+			return "";
+		}
+
+		std::string MainScreen::StartTraining(bool tutorial) {
+			try {
+				auto setup = std::make_shared<const client::LocalGameSetup>(
+				  client::MakeTrainingSetup(tutorial ? client::TrainingMode::Tutorial
+				                                     : client::TrainingMode::Range));
+				subview = Handle<client::Client>::New(&*renderer, &*audioDevice, ServerAddress(),
+				                                      fontManager, std::string(), setup)
+				            .Cast<View>();
+			} catch (const std::exception& ex) {
+				SPLog("[!] Error starting the training ground: %s", ex.what());
 				return ex.what();
 			}
 			return "";

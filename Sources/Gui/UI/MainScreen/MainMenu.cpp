@@ -573,6 +573,23 @@ namespace spades {
 				button->activated = [this](UIElement& s) { OnSetupPressed(s); };
 				AddChild(button.GetPointerOrNull());
 			}
+			// Played alone, so both work with no connection at all.
+			{
+				Handle<Button> button = Handle<Button>::New(manager);
+				button->caption = _Tr("MainScreen", "Range");
+				button->SetBounds(
+				    AABB2(contentsLeft + contentsWidth - 324.0F, footerPos, 110.0F, 30.0F));
+				button->activated = [this](UIElement&) { StartTraining(false); };
+				AddChild(button.GetPointerOrNull());
+			}
+			{
+				Handle<Button> button = Handle<Button>::New(manager);
+				button->caption = _Tr("MainScreen", "Tutorial");
+				button->SetBounds(
+				    AABB2(contentsLeft + contentsWidth - 436.0F, footerPos, 110.0F, 30.0F));
+				button->activated = [this](UIElement&) { StartTraining(true); };
+				AddChild(button.GetPointerOrNull());
+			}
 
 			// Above the title logo: the new release banner, or a small up-to-date
 			// mark once the check has confirmed this build is the latest. In the
@@ -1174,6 +1191,14 @@ namespace spades {
 		}
 
 		void MainScreenMainMenu::OnQuitPressed(UIElement&) { ui->shouldExit = true; }
+
+		void MainScreenMainMenu::StartTraining(bool tutorial) {
+			std::string msg = helper->StartTraining(tutorial);
+			if (msg.size() > 0) {
+				Handle<AlertScreen> al = Handle<AlertScreen>::New(this, msg, 200.0F, true);
+				al->Run();
+			}
+		}
 
 		void MainScreenMainMenu::OnCreditsPressed(UIElement&) {
 			Handle<AlertScreen> al = Handle<AlertScreen>::New(

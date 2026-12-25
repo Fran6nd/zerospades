@@ -50,6 +50,8 @@ namespace spades {
 	void StartDemoReplay(const std::string& demoPath);
 	/** Starts a game played alone on the given map, with no server. */
 	void StartLocalGame(const std::string& mapPath);
+	/** Starts the tutorial, or the shooting range it ends on. */
+	void StartTraining(bool tutorial);
 
 	/** Relaunch the program with --open-mods, then exit the current process. */
 	void RelaunchForMods();

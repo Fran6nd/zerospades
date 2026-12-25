@@ -177,6 +177,7 @@ namespace spades {
 			void OnQuitPressed(ui::UIElement& sender);
 			void OnCreditsPressed(ui::UIElement& sender);
 			void OnSetupPressed(ui::UIElement& sender);
+			void StartTraining(bool tutorial);
 			void OpenLink(const std::string& url);
 			void Connect();
 

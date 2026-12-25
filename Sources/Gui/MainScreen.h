@@ -57,6 +57,9 @@ namespace spades {
 
 			std::string Connect(const ServerAddress &host);
 		std::string PlayDemo(const std::string &demoPath);
+		/** Starts the tutorial, or the shooting range it ends on: both are played
+		 * alone, with no server. */
+		std::string StartTraining(bool tutorial);
 			/** Opens `path` in the editor for its type (see DocumentTypes), creating
 			 *  the document when `isNew`. An empty string on success, else what
 			 *  went wrong. */

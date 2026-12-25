@@ -41,6 +41,7 @@
 #include <Client/Client.h>
 #include <Client/Fonts.h>
 #include <Client/GameMap.h>
+#include <Client/TrainingGround.h>
 #include <Core/ConcurrentDispatch.h>
 #include <Core/CpuID.h>
 #include <Core/Debug.h>
@@ -278,9 +279,9 @@ namespace spades {
 		runner.RunProtected();
 	}
 
-	void StartLocalGame(const std::string& mapPath) {
+	namespace {
 		class LocalRunner : public spades::gui::Runner {
-			std::shared_ptr<client::LocalGameSetup> setup;
+			std::shared_ptr<const client::LocalGameSetup> setup;
 
 		protected:
 			spades::gui::View* CreateView(spades::client::IRenderer* renderer,
@@ -293,15 +294,24 @@ namespace spades {
 			}
 
 		public:
-			LocalRunner(const std::string& path)
-			    : setup(std::make_shared<client::LocalGameSetup>()) {
-				setup->mapPath = path;
-				// Straight into the map: the team and weapon can still be changed
-				// from the limbo menu.
-				setup->joinTeam = 0;
-			}
+			explicit LocalRunner(client::LocalGameSetup s)
+			    : setup(std::make_shared<const client::LocalGameSetup>(std::move(s))) {}
 		};
-		LocalRunner runner(mapPath);
+	} // namespace
+
+	void StartLocalGame(const std::string& mapPath) {
+		client::LocalGameSetup setup;
+		setup.mapPath = mapPath;
+		// Straight into the map: the team and weapon can still be changed from the
+		// limbo menu.
+		setup.joinTeam = 0;
+		LocalRunner runner(std::move(setup));
+		runner.RunProtected();
+	}
+
+	void StartTraining(bool tutorial) {
+		LocalRunner runner(client::MakeTrainingSetup(tutorial ? client::TrainingMode::Tutorial
+		                                                      : client::TrainingMode::Range));
 		runner.RunProtected();
 	}
 
@@ -897,6 +907,11 @@ int main(int argc, char** argv) {
 
 			SPLog("Starting a local game: %s", g_commandLine.localMapPath.c_str());
 			spades::StartLocalGame(g_commandLine.localMapPath);
+		} else if (g_commandLine.tutorial || g_commandLine.range) {
+			splashWindow.reset();
+
+			SPLog("Starting the %s", g_commandLine.tutorial ? "tutorial" : "shooting range");
+			spades::StartTraining(g_commandLine.tutorial);
 		} else if (g_commandLine.serverAddress.empty()) {
 			// A file to open is a destination of its own: the setup window would
 			// only stand between the player and the file they asked for.

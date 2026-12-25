@@ -65,6 +65,18 @@ namespace spades {
 				   c.localMapPath = v[0];
 				   return std::string();
 			   }},
+			  {"--tutorial", nullptr, nullptr, 0,
+			   "start the tutorial: it sets up the controls and teaches\n"
+			   "the tools on a map played alone",
+			   [](CommandLine& c, const std::vector<std::string>&) {
+				   c.tutorial = true;
+				   return std::string();
+			   }},
+			  {"--range", nullptr, nullptr, 0, "start the shooting range, played alone",
+			   [](CommandLine& c, const std::vector<std::string>&) {
+				   c.range = true;
+				   return std::string();
+			   }},
 			  {"--open", nullptr, "FILE", 1,
 			   "open a file in its editor, skipping the menus. A file\n"
 			   "given on its own does the same, which is what a file\n"
@@ -282,10 +294,12 @@ namespace spades {
 		starts += out.serverAddress.empty() ? 0 : 1;
 		starts += out.replayPath.empty() ? 0 : 1;
 		starts += out.localMapPath.empty() ? 0 : 1;
+		starts += out.tutorial ? 1 : 0;
+		starts += out.range ? 1 : 0;
 		starts += out.openDocument.empty() ? 0 : 1;
 		if (starts > 1) {
-			Error("Give one thing to start at most: a server address, --replay, --local-map or a "
-			      "file to open");
+			Error("Give one thing to start at most: a server address, --replay, --local-map, "
+			      "--tutorial, --range or a file to open");
 			return CommandLineResult::Error;
 		}
 		if (versionGiven && out.serverAddress.empty()) {

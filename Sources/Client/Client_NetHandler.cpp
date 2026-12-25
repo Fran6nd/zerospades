@@ -146,20 +146,24 @@ namespace spades {
 			Handle<IAudioChunk> c = audioDevice->RegisterSound("Sounds/Feedback/Intro.opus");
 			audioDevice->PlayLocal(c.GetPointerOrNull(), AudioParam());
 
-			// display client version
-			std::string verStr = std::string(ZEROSPADES_VER_STR);
-			std::string osInfo = VersionInfo::GetVersionInfo();
-			std::string archInfo = VersionInfo::GetAppArchitecture();
-			std::string s = _Tr("Client", "You are connected with {0} ({2}) on {1}", verStr, osInfo, archInfo);
-			s = ChatWindow::ColoredMessage(s, MsgColorSysInfo);
-			chatWindow->AddMessage(s);
-			scriptedUI->RecordChatLog(s, chatWindow->GetColor(MsgColorSysInfo));
+			// Neither line means anything in a game played alone: nothing is
+			// connected, and nobody else is there to be told the version.
+			if (!IsLocalMode()) {
+				// display client version
+				std::string verStr = std::string(ZEROSPADES_VER_STR);
+				std::string osInfo = VersionInfo::GetVersionInfo();
+				std::string archInfo = VersionInfo::GetAppArchitecture();
+				std::string s = _Tr("Client", "You are connected with {0} ({2}) on {1}", verStr, osInfo, archInfo);
+				s = ChatWindow::ColoredMessage(s, MsgColorSysInfo);
+				chatWindow->AddMessage(s);
+				scriptedUI->RecordChatLog(s, chatWindow->GetColor(MsgColorSysInfo));
 
-			// display discord invite
-			s = _Tr("Client", "Join our official Discord {0}", "https://discord.gg/t64rKedpAu");
-			s = ChatWindow::ColoredMessage(s, MsgColorSysInfo);
-			chatWindow->AddMessage(s);
-			scriptedUI->RecordChatLog(s, chatWindow->GetColor(MsgColorSysInfo));
+				// display discord invite
+				s = _Tr("Client", "Join our official Discord {0}", "https://discord.gg/t64rKedpAu");
+				s = ChatWindow::ColoredMessage(s, MsgColorSysInfo);
+				chatWindow->AddMessage(s);
+				scriptedUI->RecordChatLog(s, chatWindow->GetColor(MsgColorSysInfo));
+			}
 
 			// start recording if auto-record is enabled
 			if (net && (int)cg_demoAutoRecord != 0) {

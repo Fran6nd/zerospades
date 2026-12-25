@@ -545,6 +545,12 @@ namespace spades {
 			return mainScreen->PlayDemo(filename);
 		}
 
+		std::string MainScreenHelper::StartTraining(bool tutorial) {
+			if (mainScreen == NULL)
+				return "mainScreen == NULL";
+			return mainScreen->StartTraining(tutorial);
+		}
+
 		std::string MainScreenHelper::OpenEditor(const std::string& path, bool isNew,
 		                                         SoftwareCursor* cursor) {
 			if (mainScreen == NULL)

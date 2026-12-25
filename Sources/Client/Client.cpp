@@ -728,7 +728,9 @@ namespace spades {
 				activeNet = demoNet.get();
 			} else if (this->localSetup) {
 				SPLog("Starting a local game on '%s'", this->localSetup->mapPath.c_str());
-				localNet = stmp::make_unique<LocalNetClient>(*this, *this->localSetup);
+				localNet = this->localSetup->makePeer
+							 ? this->localSetup->makePeer(*this, *this->localSetup)
+							 : stmp::make_unique<LocalNetClient>(*this, *this->localSetup);
 				activeNet = localNet.get();
 			} else {
 				SPLog("Started connecting to '%s'", hostStr.c_str());

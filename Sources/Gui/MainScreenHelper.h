@@ -123,6 +123,7 @@ namespace spades {
 
 			std::vector<std::string> GetDemoList();
 			std::string PlayDemo(const std::string& filename);
+			std::string StartTraining(bool tutorial);
 			std::string OpenEditor(const std::string& path, bool isNew, SoftwareCursor* cursor = nullptr);
 			int64_t GetDemoFileSize(const std::string& filename);
 			bool DeleteDemo(const std::string& filename);
