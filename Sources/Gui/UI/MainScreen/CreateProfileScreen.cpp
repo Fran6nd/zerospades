@@ -122,6 +122,10 @@ namespace spades {
 
 		void CreateProfileScreen::Close() {
 			owner->enable = true;
+			// Before leaving the tree, which may be the last thing holding this
+			// screen: whoever listens may put the next dialog up over the owner.
+			if (closed)
+				closed(*this);
 			GetParent()->RemoveChild(this);
 		}
 

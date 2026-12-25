@@ -44,6 +44,9 @@
 #include <Gui/UI/Widgets/TextPromptScreen.h>
 
 DEFINE_SPADES_SETTING(cg_protocolVersion, "3");
+// Set once the tutorial has been offered, taken or not, so it is offered once.
+DEFINE_SPADES_SETTING(cg_tutorialOffered, "0");
+SPADES_SETTING(cg_tutorialDone); // defined in Client/TrainingGround.cpp
 DEFINE_SPADES_SETTING(cg_lastQuickConnectHost, "127.0.0.1");
 DEFINE_SPADES_SETTING(cg_serverlistSort, "16385");
 
@@ -1191,6 +1194,32 @@ namespace spades {
 		}
 
 		void MainScreenMainMenu::OnQuitPressed(UIElement&) { ui->shouldExit = true; }
+
+		void MainScreenMainMenu::OfferTutorial() {
+			// Somebody who has finished it, or has already been asked, is left
+			// alone: the Tutorial button stays where it is.
+			if (static_cast<bool>(cg_tutorialDone) || static_cast<bool>(cg_tutorialOffered))
+				return;
+			// A mod being tried or a file being opened is what the player came for.
+			if (helper->IsTryingMod() || helper->ShouldOpenModsTab())
+				return;
+
+			Handle<ConfirmScreen> cs = Handle<ConfirmScreen>::New(
+			    this,
+			    _Tr("MainScreen",
+			        "New here? The tutorial sets up your controls and teaches the "
+			        "basics in a few minutes, with no connection needed.\n\n"
+			        "Play it now? You can also start it later with the Tutorial "
+			        "button below."),
+			    200.0F, true);
+			cs->closed = [this](UIElement& s) {
+				cg_tutorialOffered = 1;
+				ConfirmScreen* answer = dynamic_cast<ConfirmScreen*>(&s);
+				if (answer != nullptr && answer->GetResult())
+					StartTraining(true);
+			};
+			cs->Run();
+		}
 
 		void MainScreenMainMenu::StartTraining(bool tutorial) {
 			std::string msg = helper->StartTraining(tutorial);

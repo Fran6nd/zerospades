@@ -182,6 +182,10 @@ namespace spades {
 			void Connect();
 
 		public:
+			/** Asks a player who has never played the tutorial whether to play it
+			 * now. Asked once: declining is an answer too. */
+			void OfferTutorial();
+
 			MainScreenMainMenu(MainScreenUI* ui);
 
 			void LoadServerList();

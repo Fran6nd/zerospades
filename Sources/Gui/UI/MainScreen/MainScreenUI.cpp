@@ -79,7 +79,12 @@ namespace spades {
 			if (!static_cast<bool>(cg_playerNameIsSet)) {
 				Handle<CreateProfileScreen> al =
 				    Handle<CreateProfileScreen>::New(mainMenu.GetPointerOrNull(), fontManager);
+				// One question at a time: the tutorial is offered once the name is
+				// settled.
+				al->closed = [this](ui::UIElement&) { mainMenu->OfferTutorial(); };
 				al->Run();
+			} else {
+				mainMenu->OfferTutorial();
 			}
 		}
 
@@ -106,6 +111,11 @@ namespace spades {
 			MainScreenMainMenuState state = mainMenu->GetState();
 			Init();
 			mainMenu->SetState(state);
+
+			// The offer was dismissed with everything else if it was up, and the
+			// window settles its size just after a launch: ask again until answered.
+			if (static_cast<bool>(cg_playerNameIsSet))
+				mainMenu->OfferTutorial();
 		}
 
 		void MainScreenUI::OnReturnedToMenu() {
