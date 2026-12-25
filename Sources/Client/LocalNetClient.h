@@ -164,7 +164,7 @@ namespace spades {
 			void SendReload() override;
 			void SendTeamChange(int team) override;
 			void SendWeaponChange(WeaponType) override;
-			void SendTeamplayPing(Vector3, const std::string&) override {}
+			void SendTeamplayPing(Vector3, const std::string&) override;
 
 			bool ServerReportsDamage() const override { return false; }
 			void SendFlashlight(bool) override {}
@@ -193,6 +193,11 @@ namespace spades {
 			virtual void HitScored(Player& target, HitType) {}
 			/** A grenade has gone off there. */
 			virtual void GrenadeWentOff(const Grenade&) {}
+			/** The player has pinged a place, by the key or from the quick menu. */
+			virtual void Pinged(Vector3 position, const std::string& reason) {}
+			/** Whether a block may be removed, by a tool, a shot or a grenade. A
+			 * game with walls it relies on says no for those. */
+			virtual bool CanDestroyBlock(const IntVector3&) { return true; }
 			/** The player has started reloading. */
 			virtual void ReloadStarted() {}
 			virtual void PlayerInputChanged(PlayerInput) {}
@@ -251,6 +256,7 @@ namespace spades {
 
 			void Spawn(int playerId);
 			void UpdateReload();
+			void Ping(Vector3 position, const std::string& reason);
 		};
 	} // namespace client
 } // namespace spades

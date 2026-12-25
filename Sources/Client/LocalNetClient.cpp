@@ -30,6 +30,7 @@
 #include "Grenade.h"
 #include "Player.h"
 #include "TCGameMode.h"
+#include "Teamplay.h"
 #include "Weapon.h"
 #include "World.h"
 #include <Core/Debug.h>
@@ -164,6 +165,10 @@ namespace spades {
 			// A game mode with nothing to capture: the client needs one to draw its
 			// HUD, and a game played alone has no objective of its own.
 			w->SetMode(stmp::make_unique<TCGameMode>(*w));
+
+			// Pinging is the server's to allow, and here that is this peer. North is
+			// up the map, as on a server with no opinion.
+			client.TeamplayConfigured(Teamplay::FeaturePing, 0.0F, -1.0F);
 
 			status = NetClientStatusConnected;
 			statusString = "Playing";
@@ -455,7 +460,7 @@ namespace spades {
 			for (int y = -1; y <= 1; y++)
 			for (int z = -1; z <= 1; z++) {
 				IntVector3 c = MakeIntVector3(centre.x + x, centre.y + y, centre.z + z);
-				if (map->IsValidBuildCoord(c) && map->IsSolid(c.x, c.y, c.z))
+				if (map->IsValidBuildCoord(c) && map->IsSolid(c.x, c.y, c.z) && CanDestroyBlock(c))
 					cells.push_back(c);
 			}
 			if (!cells.empty()) {
@@ -540,7 +545,8 @@ namespace spades {
 			cells.erase(std::remove_if(cells.begin(), cells.end(),
 									   [&](const IntVector3& c) {
 										   return !map->IsValidMapCoord(c.x, c.y, c.z) ||
-												  !map->IsSolid(c.x, c.y, c.z);
+												  !map->IsSolid(c.x, c.y, c.z) ||
+												  !CanDestroyBlock(c);
 									   }),
 						cells.end());
 			if (cells.empty())
@@ -649,6 +655,31 @@ namespace spades {
 			reloadAt = more ? reloadAt + reloadTime : -1.0F;
 		}
 
+		// ── Pings ───────────────────────────────────────────────────────────
+
+		void LocalNetClient::SendTeamplayPing(Vector3 position, const std::string& reason) {
+			Ping(position, reason);
+		}
+
+		void LocalNetClient::Ping(Vector3 position, const std::string& reason) {
+			SPADES_MARK_FUNCTION();
+
+			World* world = GetWorld();
+			auto player = GetLocalPlayer();
+			if (!world || !player || !player->IsAlive() ||
+				!Teamplay::IsValidPingPosition(position))
+				return;
+
+			// Shown the way a server with no opinion would have it shown: in the
+			// world and on the minimap, in the team's colour, for a few seconds.
+			int team = player->GetTeamId();
+			IntVector3 color = team == 0 || team == 1 ? world->GetTeam(team).color
+													  : MakeIntVector3(255, 255, 255);
+			client.TeamplayPingReceived(kLocalPlayerId, position, 6.0F,
+										Teamplay::kDefaultSurfaces, color, reason);
+			Pinged(position, reason);
+		}
+
 		// ── Chat ────────────────────────────────────────────────────────────
 
 		void LocalNetClient::SendChat(std::string text, bool global) {
@@ -660,6 +691,19 @@ namespace spades {
 
 			if (ChatSent(text, global))
 				return;
+
+			// The quick menu marks a place by a chat command, as it would ask a
+			// server to. It is answered here and never shown as chat; aimed at the
+			// sky it names no place, and nothing is marked.
+			static const std::string kPingCommand = "/pingmark";
+			if (text.compare(0, kPingCommand.size(), kPingCommand) == 0) {
+				Vector3 pos;
+				int used = 0;
+				if (std::sscanf(text.c_str() + kPingCommand.size(), " %f %f %f %n", &pos.x,
+								&pos.y, &pos.z, &used) == 3)
+					Ping(pos, text.substr(kPingCommand.size() + static_cast<size_t>(used)));
+				return;
+			}
 
 			World* world = GetWorld();
 			auto player = world ? world->GetPlayer(kLocalPlayerId) : stmp::optional<Player&>();

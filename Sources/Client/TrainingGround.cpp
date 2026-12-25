@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <unordered_set>
 #include <vector>
 
 #include "TrainingGround.h"
@@ -60,6 +61,7 @@ SPADES_SETTING(cg_keyJump);
 SPADES_SETTING(cg_keyCrouch);
 SPADES_SETTING(cg_keySprint);
 SPADES_SETTING(cg_keyPieMenu);
+SPADES_SETTING(cg_keyTeamPing);
 
 namespace spades {
 	namespace client {
@@ -317,6 +319,7 @@ namespace spades {
 					Reload,
 					Aim,
 					Grenade,
+					Ping,
 					MenuKey,
 					MenuUse,
 					MenuTeammate,
@@ -346,6 +349,9 @@ namespace spades {
 				std::string notice;
 				// A key the game took as it went down is taken as it comes up too.
 				std::string heldKey;
+
+				// The blocks the player has laid, which are theirs to take away again.
+				std::unordered_set<uint32_t> laidBlocks;
 
 				std::vector<int> targetIds;
 				int movingTargetId = -1;
@@ -545,9 +551,36 @@ namespace spades {
 
 				void WeaponInputChanged(WeaponInput input) override { aiming = input.secondary; }
 
+				static uint32_t CellKey(const IntVector3& c) {
+					return static_cast<uint32_t>(c.x) | static_cast<uint32_t>(c.y) << 10 |
+						   static_cast<uint32_t>(c.z) << 20;
+				}
+
 				void BlocksChanged(const std::vector<IntVector3>& cells, bool created) override {
 					if (created)
 						blocksPlaced += static_cast<int>(cells.size());
+					for (const IntVector3& c : cells) {
+						if (created)
+							laidBlocks.insert(CellKey(c));
+						else
+							laidBlocks.erase(CellKey(c));
+					}
+				}
+
+				/** The ground is not the player's to take apart: a hole in the wrong
+				 * wall would let them walk around a step, or out of the map. Only the
+				 * wall of earth put there to be dug, and what they built themselves,
+				 * comes down. */
+				bool CanDestroyBlock(const IntVector3& c) override {
+					bool earthWall = c.x >= kDigWallX0 && c.x <= kDigWallX1 &&
+									 c.y >= kCorridorY0 && c.y <= kCorridorY1 && c.z >= kWallTop &&
+									 c.z < kGround;
+					return earthWall || laidBlocks.count(CellKey(c)) != 0;
+				}
+
+				void Pinged(Vector3, const std::string&) override {
+					if (mode == TrainingMode::Tutorial && step == Step::Ping)
+						Advance();
 				}
 
 				void PlayerKilled(Player& victim, Player& killer, KillType) override {
@@ -828,6 +861,12 @@ namespace spades {
 							lines.push_back(_Tr("Client", "{0} takes a grenade.", key(cg_keyToolGrenade)));
 							lines.push_back(_Tr("Client", "Hold {0} to pull the pin, release to throw. Do not hold too long.",
 												key(cg_keyAttack)));
+							break;
+						case Step::Ping:
+							heading = _Tr("Client", "Ping a place for your team");
+							lines.push_back(_Tr("Client", "Aim anywhere and press {0}.",
+												key(cg_keyTeamPing)));
+							lines.push_back(_Tr("Client", "Your team sees the marker in the world and on the map."));
 							break;
 						case Step::MenuKey:
 							heading = _Tr("Client", "Choose a button for the quick menu");
