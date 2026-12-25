@@ -112,7 +112,8 @@ namespace spades {
 			  {ExtensionTypeDaytimeWeather, 1},
 			  {ExtensionTypePlayerLimit, 1},
 			  {ExtensionTypeMessageTypes, 1},
-			  {ExtensionTypeKickReason, 1}};
+			  {ExtensionTypeKickReason, 1},
+			  {ExtensionTypeNGMap, 1}};
 
 			FlashlightBeams flashlightBeams;
 

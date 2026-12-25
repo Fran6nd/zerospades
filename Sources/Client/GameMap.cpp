@@ -31,6 +31,7 @@
 #include <Core/FileManager.h>
 #include <Core/IStream.h>
 #include <Core/RandomAccessAdaptor.h>
+#include <ngmap/ngmap.h>
 
 namespace spades {
 	namespace client {
@@ -466,6 +467,42 @@ namespace spades {
 						onProgress(x + y * DefaultHeight + 1);
 				}
 			}
+
+			return std::move(map).Unmanage();
+		}
+
+		GameMap* GameMap::LoadNGMap(const std::string& data) {
+			SPADES_MARK_FUNCTION();
+
+			auto map = Handle<GameMap>::New();
+
+			const auto checkSize = [](void*, int w, int h, int d) -> int {
+				return w != DefaultWidth || h != DefaultHeight || d != DefaultDepth;
+			};
+			// `colored` has a bit for each voxel that a VXL file gives a colour, and `colors` one
+			// entry for each of those bits, from the top of the map down
+			const auto setColumn = [](void* user, int x, int y, const uint64_t* solid,
+			                          const uint64_t* colored, const uint32_t* colors) {
+				GameMap& map = *static_cast<GameMap*>(user);
+				map.solidMap[x][y] = *solid;
+				for (int z = 0; z < DefaultDepth; z++) {
+					if ((*colored >> z) & 1)
+						map.colorMap[x][y][z] = swapColorMap(*colors++);
+				}
+
+				// as `Load` does for the layer below the water
+				const uint64_t floor = 3ULL << (DefaultDepth - 2);
+				if ((*solid & floor) == floor)
+					map.colorMap[x][y][DefaultDepth - 1] = map.colorMap[x][y][DefaultDepth - 2];
+			};
+
+			const int error =
+			  ngmap_decode_columns(reinterpret_cast<const uint8_t*>(data.data()), data.size(),
+			                       checkSize, setColumn, map.GetPointerOrNull());
+			if (error == NGMAP_ERR_ARGS)
+				SPRaise("Unsupported map size");
+			if (error != NGMAP_OK)
+				SPRaise("Failed to decode the ngmap data: %s", ngmap_strerror(error));
 
 			return std::move(map).Unmanage();
 		}

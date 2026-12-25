@@ -618,6 +618,7 @@ namespace spades {
 				case ExtensionTypePlayerLimit: return "Player Limit";
 				case ExtensionTypeMessageTypes: return "Message Types";
 				case ExtensionTypeKickReason: return "Kick Reason";
+				case ExtensionTypeNGMap: return "NGMap";
 				default: return _Tr("NetClient", "Unknown (ID {0})", ToString(id));
 			}
 		}
