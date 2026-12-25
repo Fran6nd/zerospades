@@ -53,6 +53,9 @@ DEFINE_SPADES_SETTING(s_audioDriver, "openal");
 DEFINE_SPADES_SETTING(cl_fps, "0");
 
 static int lastMouseX = 0, lastMouseY = 0;
+// Relative mouse motion is dropped until this tick, to let the switch from a
+// cursor to mouse look settle.
+static Uint32 relativeMotionFrom = 0;
 
 namespace spades {
 	namespace gui {
@@ -136,7 +139,7 @@ namespace spades {
 					if (m_active) {
 						if (view.NeedsAbsoluteMouseCoordinate())
 							view.MouseEvent(static_cast<float>(event.motion.x), static_cast<float>(event.motion.y));
-						else
+						else if (SDL_TICKS_PASSED(event.motion.timestamp, relativeMotionFrom))
 							view.MouseEvent(static_cast<float>(event.motion.xrel), static_cast<float>(event.motion.yrel));
 					}
 					break;
@@ -339,6 +342,15 @@ namespace spades {
 							}
 
 							SDL_SetRelativeMouseMode(SDL_TRUE);
+
+							// What the mouse did while it was still a cursor is not a
+							// look around: the travel from a button that was clicked,
+							// queued up behind a map that was loading, would otherwise
+							// swing the view the moment the player spawns. Neither is
+							// the jump the switch itself can report.
+							SDL_FlushEvent(SDL_MOUSEMOTION);
+							SDL_GetRelativeMouseState(nullptr, nullptr);
+							relativeMotionFrom = SDL_GetTicks() + 100;
 						}
 
 						absoluteMouseCoord = ab;
