@@ -138,6 +138,15 @@ namespace spades {
 			SetButtonHotKeyText(1, _Tr("Client", "[Esc]"));
 		}
 
+		ConfirmScreen::ConfirmScreen(UIElement* owner, const std::string& text,
+		                             const std::string& acceptLabel,
+		                             const std::string& declineLabel, float height,
+		                             bool showOverlay)
+		    : MessageBoxScreen(owner, text, {acceptLabel, declineLabel}, height, showOverlay) {
+			SetButtonHotKeyText(0, _Tr("Client", "[Enter]"));
+			SetButtonHotKeyText(1, _Tr("Client", "[Esc]"));
+		}
+
 		void ConfirmScreen::HotKey(const std::string& key) {
 			if (IsEnabled() && key == "Enter") {
 				EndDialog(0);

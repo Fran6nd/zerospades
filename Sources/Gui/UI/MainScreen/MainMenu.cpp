@@ -44,9 +44,8 @@
 #include <Gui/UI/Widgets/TextPromptScreen.h>
 
 DEFINE_SPADES_SETTING(cg_protocolVersion, "3");
-// Set once the tutorial has been offered, taken or not, so it is offered once.
-DEFINE_SPADES_SETTING(cg_tutorialOffered, "0");
-SPADES_SETTING(cg_tutorialDone); // defined in Client/TrainingGround.cpp
+SPADES_SETTING(cg_tutorialOffered); // both defined in Client/TrainingGround.cpp
+SPADES_SETTING(cg_tutorialDone);
 DEFINE_SPADES_SETTING(cg_lastQuickConnectHost, "127.0.0.1");
 DEFINE_SPADES_SETTING(cg_serverlistSort, "16385");
 
@@ -1207,11 +1206,11 @@ namespace spades {
 			Handle<ConfirmScreen> cs = Handle<ConfirmScreen>::New(
 			    this,
 			    _Tr("MainScreen",
-			        "New here? The tutorial sets up your controls and teaches the "
-			        "basics in a few minutes, with no connection needed.\n\n"
-			        "Play it now? You can also start it later with the Tutorial "
-			        "button below."),
-			    200.0F, true);
+			        "The tutorial sets up your controls and teaches the basics in a "
+			        "few minutes, with no connection needed.\n\n"
+			        "You can also start it any time with the Tutorial button below."),
+			    _Tr("MainScreen", "Play"), _Tr("MainScreen", "Not now"), 200.0F,
+			    true);
 			cs->closed = [this](UIElement& s) {
 				cg_tutorialOffered = 1;
 				ConfirmScreen* answer = dynamic_cast<ConfirmScreen*>(&s);

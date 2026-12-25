@@ -39,8 +39,12 @@
 #include <Core/Debug.h>
 #include <Core/Settings.h>
 #include <Core/Strings.h>
+#include <Imports/SDL.h>
 
+// Set when the tutorial has been played to its end.
 DEFINE_SPADES_SETTING(cg_tutorialDone, "0");
+// Set once the tutorial has been offered, taken or not, so it is offered once.
+DEFINE_SPADES_SETTING(cg_tutorialOffered, "0");
 
 SPADES_SETTING(cg_mouseSensitivity);
 SPADES_SETTING(cg_mouseAccel);
@@ -62,6 +66,7 @@ SPADES_SETTING(cg_keyCrouch);
 SPADES_SETTING(cg_keySprint);
 SPADES_SETTING(cg_keyPieMenu);
 SPADES_SETTING(cg_keyTeamPing);
+SPADES_SETTING(cg_keyLimbo);
 
 namespace spades {
 	namespace client {
@@ -276,12 +281,37 @@ namespace spades {
 			}
 
 			// ── Keys ────────────────────────────────────────────────────────
+			//
+			// The tutorial asks its own questions with Enter and the two arrow keys
+			// and nothing else. A letter would be somebody's binding (A strafes, H
+			// zooms the chat), and would sit under a different finger on every
+			// keyboard layout.
+
+			bool IsEnter(const std::string& key) {
+				return EqualsIgnoringCase(key, "Enter") || EqualsIgnoringCase(key, "Keypad Enter");
+			}
+			bool IsLeftArrow(const std::string& key) { return EqualsIgnoringCase(key, "Left"); }
+			bool IsRightArrow(const std::string& key) { return EqualsIgnoringCase(key, "Right"); }
+
+			/** Space has several spellings: the key event's own, and those a
+			 * binding may be written with. */
+			std::string CanonicalKey(const std::string& key) {
+				if (key == " " || EqualsIgnoringCase(key, "space") ||
+					EqualsIgnoringCase(key, "spacebar") || EqualsIgnoringCase(key, "spacekey"))
+					return "space";
+				return key;
+			}
+
+			bool SameKey(const std::string& a, const std::string& b) {
+				return !a.empty() && !b.empty() &&
+					   EqualsIgnoringCase(CanonicalKey(a), CanonicalKey(b));
+			}
 
 			/** A binding as the player would say it. */
 			std::string KeyLabel(const std::string& key) {
 				if (key.empty())
 					return _Tr("Client", "unbound");
-				if (key == " " || EqualsIgnoringCase(key, "space"))
+				if (CanonicalKey(key) == "space")
 					return "SPACE";
 				if (EqualsIgnoringCase(key, "LeftMouseButton"))
 					return _Tr("Client", "LEFT CLICK");
@@ -289,14 +319,82 @@ namespace spades {
 					return _Tr("Client", "RIGHT CLICK");
 				if (EqualsIgnoringCase(key, "MiddleMouseButton"))
 					return _Tr("Client", "MIDDLE CLICK");
+				if (IsLeftArrow(key))
+					return _Tr("Client", "LEFT ARROW");
+				if (IsRightArrow(key))
+					return _Tr("Client", "RIGHT ARROW");
+				if (EqualsIgnoringCase(key, "Up"))
+					return _Tr("Client", "UP ARROW");
+				if (EqualsIgnoringCase(key, "Down"))
+					return _Tr("Client", "DOWN ARROW");
+
+				// A binding names where the key is, not what is printed on it: on an
+				// AZERTY keyboard the key bound as "w" is the one marked Z. Show the
+				// player the marking.
+				SDL_Scancode scancode = SDL_GetScancodeFromName(key.c_str());
+				if (scancode != SDL_SCANCODE_UNKNOWN) {
+					const char* printed = SDL_GetKeyName(SDL_GetKeyFromScancode(scancode));
+					if (printed && printed[0] != '\0')
+						return ToUpperCase(printed);
+				}
 				return ToUpperCase(key);
 			}
 
-			bool SameKey(const std::string& a, const std::string& b) {
-				auto norm = [](const std::string& k) {
-					return k == " " ? std::string("space") : k;
-				};
-				return !a.empty() && !b.empty() && EqualsIgnoringCase(norm(a), norm(b));
+			std::string Bracketed(const std::string& key) { return "[" + KeyLabel(key) + "]"; }
+
+			/** Everything a key can be bound to while playing. The quick menu takes
+			 * its key before most of these are looked at, so sharing a key with one
+			 * of them would silence it. */
+			const char* const kPlayBindings[] = {
+			  "cg_keyAttack",		  "cg_keyAltAttack",	  "cg_keyToolSpade",
+			  "cg_keyToolBlock",	  "cg_keyToolWeapon",	  "cg_keyToolGrenade",
+			  "cg_keyReloadWeapon",	  "cg_keyFlashlight",	  "cg_keyLastTool",
+			  "cg_keyMoveLeft",		  "cg_keyMoveRight",	  "cg_keyMoveForward",
+			  "cg_keyMoveBackward",	  "cg_keyJump",			  "cg_keyCrouch",
+			  "cg_keySprint",		  "cg_keySneak",		  "cg_keyCaptureColor",
+			  "cg_keyGlobalChat",	  "cg_keyTeamChat",		  "cg_keyChatLog",
+			  "cg_keyZoomChatLog",	  "cg_keyChangeMapScale", "cg_keyToggleMapZoom",
+			  "cg_keyScoreboard",	  "cg_keyLimbo",		  "cg_keyScreenshot",
+			  "cg_keySceneshot",	  "cg_keySaveMap",		  "cg_keyTeamOverlay",
+			  "cg_keyTeamPing",		  "cg_keyVolumeUp",		  "cg_keyVolumeDown",
+			  "cg_keyToggleHud",	  "cg_keyToggleLeftHand", "cg_keyPaletteLeft",
+			  "cg_keyPaletteRight",	  "cg_keyPaletteUp",	  "cg_keyPaletteDown",
+			  "cg_keyExtendedPalette", "cg_keyDemoRecord",	  "cg_keyStaffSpectating",
+			};
+
+			bool IsBoundWhilePlaying(const std::string& key) {
+				for (const char* name : kPlayBindings) {
+					Settings::ItemHandle binding(name, nullptr);
+					if (SameKey(static_cast<std::string>(binding), key))
+						return true;
+				}
+				return false;
+			}
+
+			/** The bindings a step names. One left empty could not be taught, so it
+			 * gets its default back before the first card. */
+			const char* const kTaughtBindings[] = {
+			  "cg_keyAttack",	   "cg_keyAltAttack",	"cg_keyToolSpade",	 "cg_keyToolBlock",
+			  "cg_keyToolWeapon",  "cg_keyToolGrenade", "cg_keyReloadWeapon", "cg_keyMoveLeft",
+			  "cg_keyMoveRight",   "cg_keyMoveForward", "cg_keyMoveBackward", "cg_keyJump",
+			  "cg_keyCrouch",	   "cg_keySprint",		"cg_keyTeamPing",
+			};
+
+			void RestoreEmptyTaughtBindings() {
+				for (const char* name : kTaughtBindings) {
+					Settings::ItemHandle binding(name, nullptr);
+					if (static_cast<std::string>(binding).empty())
+						binding = binding.GetDescriptor().defaultValue;
+				}
+			}
+
+			/** The mouse speed as the setup screen would show it, without rounding
+			 * away a value finer than a tenth. */
+			std::string SpeedLabel(float speed) {
+				char buf[16];
+				bool tenth = std::abs(speed * 10.0F - std::round(speed * 10.0F)) < 0.005F;
+				std::snprintf(buf, sizeof(buf), tenth ? "%.1f" : "%.2f", speed);
+				return buf;
 			}
 
 			// ── The game ────────────────────────────────────────────────────
@@ -308,7 +406,8 @@ namespace spades {
 					LookConfirm,
 					TurnBlue,
 					TurnOrange,
-					SpeedConfirm,
+					Speed,
+					Acceleration,
 					Walk,
 					Jump,
 					Crouch,
@@ -317,6 +416,7 @@ namespace spades {
 					Build,
 					Shoot,
 					Reload,
+					AimMode,
 					Aim,
 					Grenade,
 					Ping,
@@ -327,13 +427,16 @@ namespace spades {
 					Count
 				};
 
+				/** Blocks that have to span the gap before it counts as bridged. */
+				static constexpr int kBridgeBlocks = 4;
+
 				TrainingMode mode;
 				Step step = Step::LookUp;
 				/** Seconds spent on the current step. */
 				float stepTime = 0.0F;
 				/** Seconds the step's condition has held, for those that must hold. */
 				float heldTime = 0.0F;
-				/** Seconds the last step's praise stays up. */
+				/** Seconds the green edge of a step just done stays up. */
 				float praiseTime = 0.0F;
 				float sinceRestock = 100.0F;
 				float clock = 0.0F;
@@ -344,17 +447,24 @@ namespace spades {
 				bool lookDecided = false;
 				bool sawJump = false;
 				bool sawSprint = false;
-				bool aiming = false;
-				int blocksPlaced = 0;
+				bool sawReload = false;
+				bool pastGap = false;
+				int gapBlocks = 0;
 				int targetsDown = 0;
+				/** When the ping key last went down with no ping to show for it yet,
+				 * or negative. */
+				float pingTriedAt = -1.0F;
+				/** The key picked for the quick menu, until it is confirmed. */
+				std::string menuKeyChoice;
 				std::string notice;
-				// A key the game took as it went down is taken as it comes up too.
-				std::string heldKey;
+
+				// Keys the game took as they went down: their release is its to take
+				// too, or the client would see a key come up that never went down.
+				std::vector<std::string> takenKeys;
 
 				// The blocks the player has laid, which are theirs to take away again.
 				std::unordered_set<uint32_t> laidBlocks;
 
-				std::vector<int> targetIds;
 				int movingTargetId = -1;
 				int teammateId = -1;
 				int totalTargetsDown = 0;
@@ -367,17 +477,22 @@ namespace spades {
 				Handle<GameMap> LoadMap() override { return BuildTrainingMap(); }
 
 				void GameStarted() override {
+					if (mode == TrainingMode::Tutorial)
+						RestoreEmptyTaughtBindings();
+
 					const Vector3 back = MakeVector3(-1.0F, 0.0F, 0.0F);
 					int n = 1;
-					for (const TargetSpot& t : kTargets) {
-						targetIds.push_back(AddDummy(1, FeetAt(t.x, t.y), back,
-													 _Tr("Client", "Target {0}", n++)));
-					}
+					for (const TargetSpot& t : kTargets)
+						AddDummy(1, FeetAt(t.x, t.y), back, _Tr("Client", "Target {0}", n++));
 					movingTargetId = AddDummy(1, FeetAt(kMovingTargetX, kCentreY), back,
 											  _Tr("Client", "Runner"));
 					teammateId = AddDummy(0, FeetAt(kTeammate.x, kTeammate.y),
 										  MakeVector3(0.0F, 1.0F, 0.0F),
 										  _Tr("Client", "Teammate"));
+				}
+
+				bool InTutorial(Step s) const {
+					return mode == TrainingMode::Tutorial && step == s;
 				}
 
 				// ── Steps ───────────────────────────────────────────────────
@@ -397,9 +512,14 @@ namespace spades {
 					lookDecided = false;
 					sawJump = false;
 					sawSprint = false;
-					blocksPlaced = 0;
+					sawReload = false;
+					pastGap = false;
+					gapBlocks = 0;
 					targetsDown = 0;
+					pingTriedAt = -1.0F;
+					menuKeyChoice.clear();
 					notice.clear();
+					takenKeys.clear();
 
 					// Dying sends the player back to the step they were on, not to
 					// the start.
@@ -408,9 +528,7 @@ namespace spades {
 						case Step::Dig: SetSpawn(FeetAt(kSprintLineX + 2, kCentreY)); break;
 						case Step::Build: SetSpawn(FeetAt(kDigWallX1 + 4, kCentreY)); break;
 						case Step::Shoot: SetSpawn(FeetAt(kRangeX0 + 3, kCentreY)); break;
-						case Step::Finished:
-							cg_tutorialDone = 1;
-							break;
+						case Step::Finished: cg_tutorialDone = 1; break;
 						default: break;
 					}
 				}
@@ -489,17 +607,33 @@ namespace spades {
 								Advance();
 							break;
 						case Step::Build:
-							if (blocksPlaced > 0 && pos.x >= kGapX1 + 2)
+							// The steps out of the gap lead to the far side too: being
+							// there is not enough, the bridge has to exist.
+							pastGap = pos.x >= kGapX1 + 2;
+							if (pastGap && gapBlocks >= kBridgeBlocks)
 								Advance();
 							break;
 						case Step::Shoot:
 							if (targetsDown >= 3)
 								Advance();
 							break;
+						case Step::Reload:
+							// Done when the reload is, so the next card does not ask
+							// for the sight while the weapon is still busy.
+							if (sawReload && !p.GetWeapon().IsReloading())
+								Advance();
+							break;
+						case Step::Ping:
+							if (pingTriedAt >= 0.0F && clock - pingTriedAt > 0.25F) {
+								pingTriedAt = -1.0F;
+								notice = _Tr("Client",
+											 "Nothing there to mark. Aim at the ground or a wall.");
+							}
+							break;
 						case Step::Finished:
 							// The last card stays a while, then leaves the range to
 							// the player.
-							if (stepTime > 12.0F)
+							if (stepTime > 40.0F)
 								mode = TrainingMode::Range;
 							break;
 						default: break;
@@ -528,15 +662,18 @@ namespace spades {
 
 				// ── What the peer reports ───────────────────────────────────
 
-				void MouseMoved(float, float dy) override {
-					if (mode != TrainingMode::Tutorial || step != Step::LookUp || lookDecided)
+				void MouseMoved(float dx, float dy) override {
+					if (!InTutorial(Step::LookUp) || lookDecided)
 						return;
 
 					// Asked to look up, the player moves the mouse the way that means
 					// "up" to them. Pulling it back is how a pilot does it: that
-					// player wants the axis inverted.
+					// player wants the axis inverted. Only a clearly vertical move
+					// says anything; a glance sideways that drifts a little does not.
+					if (std::abs(dy) <= std::abs(dx) * 2.0F)
+						return;
 					rawLookY += dy;
-					if (std::abs(rawLookY) < 120.0F)
+					if (std::abs(rawLookY) < 250.0F)
 						return;
 
 					lookDecided = true;
@@ -545,26 +682,30 @@ namespace spades {
 						cg_invertMouseY = pulledBack ? 1 : 0;
 				}
 
-				void PlayerInputChanged(PlayerInput input) override {
+				void PlayerInputSent(PlayerInput input) override {
 					sawJump = sawJump || input.jump;
 					sawSprint = sawSprint || input.sprint;
 				}
-
-				void WeaponInputChanged(WeaponInput input) override { aiming = input.secondary; }
 
 				static uint32_t CellKey(const IntVector3& c) {
 					return static_cast<uint32_t>(c.x) | static_cast<uint32_t>(c.y) << 10 |
 						   static_cast<uint32_t>(c.z) << 20;
 				}
 
+				static bool SpansGap(const IntVector3& c) {
+					return c.x >= kGapX0 && c.x <= kGapX1 && c.y >= kCorridorY0 &&
+						   c.y <= kCorridorY1;
+				}
+
 				void BlocksChanged(const std::vector<IntVector3>& cells, bool created) override {
-					if (created)
-						blocksPlaced += static_cast<int>(cells.size());
 					for (const IntVector3& c : cells) {
-						if (created)
+						if (created) {
 							laidBlocks.insert(CellKey(c));
-						else
-							laidBlocks.erase(CellKey(c));
+							if (SpansGap(c))
+								gapBlocks++;
+						} else if (laidBlocks.erase(CellKey(c)) != 0 && SpansGap(c)) {
+							gapBlocks--;
+						}
 					}
 				}
 
@@ -588,9 +729,11 @@ namespace spades {
 					GetClient().ShowNotice(_Tr("Client", "You can't dig here."));
 				}
 
-				void Pinged(Vector3, const std::string&) override {
-					if (mode == TrainingMode::Tutorial && step == Step::Ping)
-						Advance();
+				/** The targets are the other team's, and stay so: on their side there
+				 * would be nothing left to shoot at. */
+				bool CanChangeTeam(int) override {
+					GetClient().ShowNotice(_Tr("Client", "Teams are fixed on the training ground."));
+					return false;
 				}
 
 				void PlayerKilled(Player& victim, Player& killer, KillType) override {
@@ -601,7 +744,7 @@ namespace spades {
 				}
 
 				void HitScored(Player& target, HitType type) override {
-					if (mode != TrainingMode::Tutorial || step != Step::Aim)
+					if (!InTutorial(Step::Aim))
 						return;
 					auto p = GetLocalPlayer();
 					if (type != HitTypeMelee && p && p->GetWeaponInput().secondary &&
@@ -610,28 +753,36 @@ namespace spades {
 				}
 
 				void ReloadStarted() override {
-					if (mode == TrainingMode::Tutorial && step == Step::Reload)
-						Advance();
+					if (InTutorial(Step::Reload))
+						sawReload = true;
 				}
 
 				void GrenadeWentOff(const Grenade& g) override {
-					if (mode != TrainingMode::Tutorial || step != Step::Grenade)
+					if (!InTutorial(Step::Grenade))
 						return;
 					Vector3 at = g.GetPosition();
 					if (at.x >= kPitX0 - 1 && at.x < kPitX1 + 2 && at.y >= kPitY0 - 1 &&
-						at.y < kPitY1 + 2 && at.z >= kGround - 1)
+						at.y < kPitY1 + 2 && at.z >= kGround - 1) {
 						Advance();
-					else
-						notice = _Tr("Client", "Close. Try again: it has to land in the pit.");
+						return;
+					}
+
+					float dx = at.x - (kPitX0 + kPitX1 + 1) * 0.5F;
+					float dy = at.y - (kPitY0 + kPitY1 + 1) * 0.5F;
+					notice = dx * dx + dy * dy < 8.0F * 8.0F
+							   ? _Tr("Client", "Close. It has to land in the pit.")
+							   : _Tr("Client", "That one missed. It has to land in the red pit.");
+				}
+
+				void Pinged(Vector3, const std::string&) override {
+					if (InTutorial(Step::Ping))
+						Advance();
 				}
 
 				bool ChatSent(const std::string&, bool) override {
-					if (mode != TrainingMode::Tutorial)
-						return false;
-
-					if (step == Step::MenuUse) {
+					if (InTutorial(Step::MenuUse)) {
 						Advance();
-					} else if (step == Step::MenuTeammate) {
+					} else if (InTutorial(Step::MenuTeammate)) {
 						if (LooksAtTeammate())
 							Advance();
 						else
@@ -655,16 +806,29 @@ namespace spades {
 				// ── Keys the steps take for themselves ──────────────────────
 
 				bool KeyEvent(const std::string& name, bool down) override {
+					auto taken = std::find_if(takenKeys.begin(), takenKeys.end(),
+											  [&](const std::string& k) { return SameKey(k, name); });
+
 					if (!down) {
-						if (!heldKey.empty() && SameKey(heldKey, name)) {
-							heldKey.clear();
-							return true;
-						}
-						return false;
+						if (taken == takenKeys.end())
+							return false;
+						takenKeys.erase(taken);
+						return true;
 					}
+
+					// A press seen again means its release was lost on the way (the
+					// window lost focus): the key is no longer the game's to hold.
+					if (taken != takenKeys.end())
+						takenKeys.erase(taken);
 
 					if (mode != TrainingMode::Tutorial)
 						return false;
+
+					// Seen, never taken: the client pings, or finds nothing to ping.
+					if (step == Step::Ping && SameKey(name, cg_keyTeamPing)) {
+						pingTriedAt = clock;
+						notice.clear();
+					}
 
 					// Nothing is asked the moment a step appears: the key that ended
 					// the last one may still be on its way down.
@@ -672,60 +836,52 @@ namespace spades {
 						return false;
 
 					if (TakeKey(name)) {
-						heldKey = name;
+						takenKeys.push_back(name);
+						return true;
+					}
+					return false;
+				}
+
+				/** A card that offers two ways: either arrow switches, Enter keeps. */
+				template <class Setting> bool TakeSwitch(const std::string& name, Setting& setting) {
+					if (IsEnter(name)) {
+						Advance();
+						return true;
+					}
+					if (IsLeftArrow(name) || IsRightArrow(name)) {
+						setting = static_cast<bool>(setting) ? 0 : 1;
 						return true;
 					}
 					return false;
 				}
 
 				bool TakeKey(const std::string& name) {
-					bool enter = EqualsIgnoringCase(name, "Enter");
-
 					switch (step) {
-						case Step::LookConfirm:
-							if (enter) {
-								Advance();
-								return true;
-							}
-							if (EqualsIgnoringCase(name, "i")) {
-								cg_invertMouseY = cg_invertMouseY ? 0 : 1;
-								return true;
-							}
-							return false;
+						case Step::LookConfirm: return TakeSwitch(name, cg_invertMouseY);
+						case Step::Acceleration: return TakeSwitch(name, cg_mouseAccel);
+						case Step::AimMode: return TakeSwitch(name, cg_holdAimDownSight);
 
-						case Step::SpeedConfirm: {
-							if (enter) {
+						case Step::Speed: {
+							if (IsEnter(name)) {
 								Advance();
 								return true;
 							}
-							bool slower = EqualsIgnoringCase(name, "Left");
-							bool faster = EqualsIgnoringCase(name, "Right");
-							if (slower || faster) {
-								float s = static_cast<float>(cg_mouseSensitivity);
-								s += faster ? 0.1F : -0.1F;
-								// Kept to one decimal, as the setup screen shows it.
-								s = std::round(Clamp(s, 0.1F, 10.0F) * 10.0F) / 10.0F;
-								cg_mouseSensitivity = s;
-								return true;
-							}
-							if (EqualsIgnoringCase(name, "a")) {
-								cg_mouseAccel = cg_mouseAccel ? 0 : 1;
-								return true;
-							}
-							return false;
+							if (!IsLeftArrow(name) && !IsRightArrow(name))
+								return false;
+							// A tenth at a time, from wherever the player's own value
+							// is: nothing is rounded to the grid or capped below what
+							// they already had.
+							float s = static_cast<float>(cg_mouseSensitivity);
+							s += IsRightArrow(name) ? 0.1F : -0.1F;
+							s = std::round(Clamp(s, 0.05F, 100.0F) * 100.0F) / 100.0F;
+							cg_mouseSensitivity = s;
+							return true;
 						}
 
-						case Step::Aim:
-							if (EqualsIgnoringCase(name, "h")) {
-								cg_holdAimDownSight = cg_holdAimDownSight ? 0 : 1;
-								return true;
-							}
-							return false;
-
-						case Step::MenuKey: return TakeMenuKey(name, enter);
+						case Step::MenuKey: return TakeMenuKey(name);
 
 						case Step::Finished:
-							if (enter) {
+							if (IsEnter(name)) {
 								mode = TrainingMode::Range;
 								return true;
 							}
@@ -735,45 +891,35 @@ namespace spades {
 					}
 				}
 
-				bool TakeMenuKey(const std::string& name, bool enter) {
-					if (enter) {
+				/** A key is proposed, shown back, and only bound once confirmed. */
+				bool TakeMenuKey(const std::string& name) {
+					if (IsEnter(name)) {
+						if (!menuKeyChoice.empty()) {
+							cg_keyPieMenu = menuKeyChoice;
+						} else if (static_cast<std::string>(cg_keyPieMenu).empty()) {
+							notice = _Tr("Client", "Press a key or a mouse button first.");
+							return true;
+						}
 						Advance();
 						return true;
 					}
-					// The wheel turns the menu's rings and cannot hold it open.
-					if (EqualsIgnoringCase(name, "WheelUp") || EqualsIgnoringCase(name, "WheelDown"))
+
+					// The wheel turns the menu's rings and cannot hold it open, and a
+					// modifier on its own is somebody switching windows.
+					if (EqualsIgnoringCase(name, "WheelUp") || EqualsIgnoringCase(name, "WheelDown") ||
+						EqualsIgnoringCase(name, "Alt") || EqualsIgnoringCase(name, "Meta"))
 						return false;
 
-					struct Taken {
-						std::string key;
-						std::string what;
-					};
-					const Taken taken[] = {
-					  {cg_keyAttack, _Tr("Client", "attacking")},
-					  {cg_keyAltAttack, _Tr("Client", "aiming")},
-					  {cg_keyMoveForward, _Tr("Client", "moving")},
-					  {cg_keyMoveBackward, _Tr("Client", "moving")},
-					  {cg_keyMoveLeft, _Tr("Client", "moving")},
-					  {cg_keyMoveRight, _Tr("Client", "moving")},
-					  {cg_keyJump, _Tr("Client", "jumping")},
-					  {cg_keyCrouch, _Tr("Client", "crouching")},
-					  {cg_keySprint, _Tr("Client", "sprinting")},
-					  {cg_keyReloadWeapon, _Tr("Client", "reloading")},
-					  {cg_keyToolSpade, _Tr("Client", "the spade")},
-					  {cg_keyToolBlock, _Tr("Client", "the blocks")},
-					  {cg_keyToolWeapon, _Tr("Client", "the weapon")},
-					  {cg_keyToolGrenade, _Tr("Client", "the grenade")},
-					};
-					for (const Taken& t : taken) {
-						if (SameKey(t.key, name)) {
-							notice = _Tr("Client", "{0} is already used for {1}. Pick another.",
-										 KeyLabel(name), t.what);
-							return true;
-						}
+					// A key that already does something keeps doing it, here and
+					// later: it is refused and left to the client.
+					if (!SameKey(name, cg_keyPieMenu) && IsBoundWhilePlaying(name)) {
+						notice = _Tr("Client", "{0} already does something else. Pick another.",
+									 KeyLabel(name));
+						return false;
 					}
 
-					cg_keyPieMenu = name == " " ? std::string("Space") : name;
-					Advance();
+					menuKeyChoice = CanonicalKey(name) == "space" ? std::string("Space") : name;
+					notice.clear();
 					return true;
 				}
 
@@ -783,10 +929,17 @@ namespace spades {
 					return on ? _Tr("Client", "ON") : _Tr("Client", "OFF");
 				}
 
-				/** The step's card: a heading and the lines under it. */
-				void Describe(std::string& heading, std::vector<std::string>& lines) {
-					auto key = [](const std::string& k) { return "[" + KeyLabel(k) + "]"; };
+				static std::string SwitchLine() {
+					return _Tr("Client", "[LEFT ARROW] or [RIGHT ARROW] switches it      [ENTER] keeps it");
+				}
 
+				static std::string AimModeLabel() {
+					return cg_holdAimDownSight ? _Tr("Client", "hold to aim")
+											   : _Tr("Client", "press to aim, press again to stop");
+				}
+
+				/** The step's card: a heading and the lines under it. */
+				void Describe(Player& p, std::string& heading, std::vector<std::string>& lines) {
 					switch (step) {
 						case Step::LookUp:
 							heading = _Tr("Client", "Look up at the yellow light");
@@ -796,10 +949,10 @@ namespace spades {
 							heading = _Tr("Client", "Now look down at the red mark");
 							break;
 						case Step::LookConfirm:
-							heading = cg_invertMouseY ? _Tr("Client", "Looking is set to: inverted")
-													  : _Tr("Client", "Looking is set to: normal");
+							heading = cg_invertMouseY ? _Tr("Client", "Looking up and down: inverted")
+													  : _Tr("Client", "Looking up and down: normal");
 							lines.push_back(_Tr("Client", "Look around. Does up and down feel right?"));
-							lines.push_back(_Tr("Client", "[ENTER] Yes      [I] Switch it"));
+							lines.push_back(SwitchLine());
 							break;
 						case Step::TurnBlue:
 							heading = _Tr("Client", "Turn to the blue mark on the wall");
@@ -807,87 +960,112 @@ namespace spades {
 						case Step::TurnOrange:
 							heading = _Tr("Client", "Now turn to the orange mark");
 							break;
-						case Step::SpeedConfirm: {
-							char buf[16];
-							std::snprintf(buf, sizeof(buf), "%.1f",
-										  static_cast<float>(cg_mouseSensitivity));
-							heading = _Tr("Client", "Mouse speed: {0}", std::string(buf));
-							lines.push_back(_Tr("Client", "[LEFT] Slower      [RIGHT] Faster"));
-							lines.push_back(_Tr("Client", "[A] Mouse acceleration: {0}",
-												OnOff(cg_mouseAccel)));
-							lines.push_back(_Tr("Client", "Turn between the marks until it feels right, then [ENTER]"));
+						case Step::Speed:
+							heading = _Tr("Client", "Mouse speed: {0}",
+										  SpeedLabel(static_cast<float>(cg_mouseSensitivity)));
+							lines.push_back(_Tr("Client", "Turn between the two marks. Too slow, or too fast?"));
+							lines.push_back(_Tr("Client", "[LEFT ARROW] slower      [RIGHT ARROW] faster      [ENTER] keeps it"));
 							break;
-						}
+						case Step::Acceleration:
+							heading = _Tr("Client", "Mouse acceleration: {0}", OnOff(cg_mouseAccel));
+							lines.push_back(_Tr("Client", "On, a fast flick turns you further than a slow move of the same length."));
+							lines.push_back(_Tr("Client", "Off, the same move always turns you the same amount."));
+							lines.push_back(SwitchLine());
+							break;
 						case Step::Walk:
 							heading = _Tr("Client", "Walk to the white line");
 							lines.push_back(_Tr("Client", "{0} forward   {1} back   {2} left   {3} right",
-												key(cg_keyMoveForward), key(cg_keyMoveBackward),
-												key(cg_keyMoveLeft), key(cg_keyMoveRight)));
+												Bracketed(cg_keyMoveForward),
+												Bracketed(cg_keyMoveBackward),
+												Bracketed(cg_keyMoveLeft),
+												Bracketed(cg_keyMoveRight)));
 							break;
 						case Step::Jump:
-							heading = _Tr("Client", "Jump with {0}", key(cg_keyJump));
+							heading = _Tr("Client", "Jump with {0}", Bracketed(cg_keyJump));
 							break;
 						case Step::Crouch:
 							heading = _Tr("Client", "Go through the tunnel");
 							lines.push_back(_Tr("Client", "Hold {0} to crouch: it is too low to walk into.",
-												key(cg_keyCrouch)));
+												Bracketed(cg_keyCrouch)));
 							break;
 						case Step::Sprint:
 							heading = _Tr("Client", "Sprint to the next line");
 							lines.push_back(_Tr("Client", "Hold {0} while moving forward.",
-												key(cg_keySprint)));
+												Bracketed(cg_keySprint)));
 							break;
 						case Step::Dig:
-							heading = _Tr("Client", "Dig through the wall");
-							lines.push_back(_Tr("Client", "{0} takes the spade.", key(cg_keyToolSpade)));
+							heading = _Tr("Client", "Dig through the wall of earth");
+							lines.push_back(_Tr("Client", "{0} takes the spade.",
+												Bracketed(cg_keyToolSpade)));
 							lines.push_back(_Tr("Client", "{0} digs one block   {1} digs three",
-												key(cg_keyAttack), key(cg_keyAltAttack)));
+												Bracketed(cg_keyAttack), Bracketed(cg_keyAltAttack)));
 							break;
 						case Step::Build:
 							heading = _Tr("Client", "Bridge the gap");
-							lines.push_back(_Tr("Client", "{0} takes your blocks.", key(cg_keyToolBlock)));
+							lines.push_back(_Tr("Client", "{0} takes your blocks.",
+												Bracketed(cg_keyToolBlock)));
 							lines.push_back(_Tr("Client", "{0} places one   hold {1} and release to lay a line",
-												key(cg_keyAttack), key(cg_keyAltAttack)));
+												Bracketed(cg_keyAttack), Bracketed(cg_keyAltAttack)));
+							if (pastGap && gapBlocks < kBridgeBlocks)
+								lines.push_back(_Tr("Client", "Go back and lay blocks across the gap."));
 							break;
 						case Step::Shoot:
 							heading = _Tr("Client", "Shoot the green targets: {0} of 3",
 										  std::min(targetsDown, 3));
 							lines.push_back(_Tr("Client", "{0} takes your weapon   {1} fires",
-												key(cg_keyToolWeapon), key(cg_keyAttack)));
+												Bracketed(cg_keyToolWeapon), Bracketed(cg_keyAttack)));
 							break;
 						case Step::Reload:
-							heading = _Tr("Client", "Reload with {0}", key(cg_keyReloadWeapon));
+							heading = _Tr("Client", "Reload with {0}", Bracketed(cg_keyReloadWeapon));
+							// A full magazine does not reload, and neither does a spade.
+							if (!p.IsToolWeapon())
+								lines.push_back(_Tr("Client", "Take your weapon with {0} first.",
+													Bracketed(cg_keyToolWeapon)));
+							else if (!sawReload && p.GetWeapon().IsClipFull())
+								lines.push_back(_Tr("Client", "It is full: fire a shot with {0} first.",
+													Bracketed(cg_keyAttack)));
+							break;
+						case Step::AimMode:
+							heading = _Tr("Client", "Aiming down the sight: {0}", AimModeLabel());
+							lines.push_back(_Tr("Client", "Try it with {0}.", Bracketed(cg_keyAltAttack)));
+							lines.push_back(SwitchLine());
 							break;
 						case Step::Aim:
 							heading = _Tr("Client", "Aim down the sight and hit a target");
-							lines.push_back(cg_holdAimDownSight
-											  ? _Tr("Client", "Hold {0} to aim.", key(cg_keyAltAttack))
-											  : _Tr("Client", "Press {0} to aim, and again to stop.",
-													key(cg_keyAltAttack)));
-							lines.push_back(_Tr("Client", "[H] Switch between hold and press"));
+							lines.push_back(_Tr("Client", "{0} aims   {1} fires",
+												Bracketed(cg_keyAltAttack), Bracketed(cg_keyAttack)));
 							break;
 						case Step::Grenade:
 							heading = _Tr("Client", "Throw a grenade into the red pit");
-							lines.push_back(_Tr("Client", "{0} takes a grenade.", key(cg_keyToolGrenade)));
+							lines.push_back(_Tr("Client", "{0} takes a grenade.",
+												Bracketed(cg_keyToolGrenade)));
 							lines.push_back(_Tr("Client", "Hold {0} to pull the pin, release to throw. Do not hold too long.",
-												key(cg_keyAttack)));
+												Bracketed(cg_keyAttack)));
 							break;
 						case Step::Ping:
 							heading = _Tr("Client", "Ping a place for your team");
-							lines.push_back(_Tr("Client", "Aim anywhere and press {0}.",
-												key(cg_keyTeamPing)));
+							lines.push_back(_Tr("Client", "Aim at the ground or a wall and press {0}.",
+												Bracketed(cg_keyTeamPing)));
 							lines.push_back(_Tr("Client", "Your team sees the marker in the world and on the map."));
 							break;
-						case Step::MenuKey:
+						case Step::MenuKey: {
 							heading = _Tr("Client", "Choose a button for the quick menu");
 							lines.push_back(_Tr("Client", "It sends orders and messages to your team in one move."));
-							lines.push_back(_Tr("Client", "Press the key or mouse button you want."));
-							lines.push_back(_Tr("Client", "[ENTER] Keep {0}", KeyLabel(cg_keyPieMenu)));
+							std::string current = cg_keyPieMenu;
+							if (!menuKeyChoice.empty()) {
+								lines.push_back(_Tr("Client", "Quick menu on {0}: [ENTER] confirms, or press another.",
+													Bracketed(menuKeyChoice)));
+							} else {
+								lines.push_back(_Tr("Client", "Press the key or mouse button you want."));
+								if (!current.empty())
+									lines.push_back(_Tr("Client", "[ENTER] keeps {0}", KeyLabel(current)));
+							}
 							break;
+						}
 						case Step::MenuUse:
 							heading = _Tr("Client", "Open the quick menu");
 							lines.push_back(_Tr("Client", "Hold {0}, move the mouse to a slice, and release.",
-												key(cg_keyPieMenu)));
+												Bracketed(cg_keyPieMenu)));
 							break;
 						case Step::MenuTeammate:
 							heading = _Tr("Client", "The menu changes with what you aim at");
@@ -895,9 +1073,17 @@ namespace spades {
 							break;
 						case Step::Finished:
 							heading = _Tr("Client", "You are ready");
+							// Everything the tutorial set, so that none of it is a
+							// surprise in the next game.
+							lines.push_back(_Tr("Client", "Saved: looking {0}, mouse speed {1}, acceleration {2},",
+												cg_invertMouseY ? _Tr("Client", "inverted")
+																: _Tr("Client", "normal"),
+												SpeedLabel(static_cast<float>(cg_mouseSensitivity)),
+												OnOff(cg_mouseAccel)));
+							lines.push_back(_Tr("Client", "{0}, quick menu on {1}. Setup changes any of it.",
+												AimModeLabel(), Bracketed(cg_keyPieMenu)));
 							lines.push_back(_Tr("Client", "This is now a shooting range: stay as long as you like."));
-							lines.push_back(_Tr("Client", "The light blue pad refills everything."));
-							lines.push_back(_Tr("Client", "[ESC] opens the menu to leave."));
+							lines.push_back(_Tr("Client", "[ENTER] closes this card      [ESC] opens the menu to leave"));
 							break;
 						default: break;
 					}
@@ -920,17 +1106,17 @@ namespace spades {
 					const Vector4 shadow = MakeVector4(0.0F, 0.0F, 0.0F, 0.6F);
 
 					if (mode == TrainingMode::Range) {
-						std::string s = _Tr("Client", "Shooting range   Targets down: {0}",
-											totalTargetsDown);
+						std::string s = _Tr("Client", "Shooting range      Targets down: {0}      {1} changes weapon      The light blue pad refills",
+											totalTargetsDown, Bracketed(cg_keyLimbo));
 						Vector2 size = small.Measure(s);
-						small.DrawShadow(s, MakeVector2((sw - size.x) * 0.5F, 12.0F), 1.0F, soft,
-										 shadow);
+						small.DrawShadow(s, MakeVector2(std::floor((sw - size.x) * 0.5F), 12.0F),
+										 1.0F, soft, shadow);
 						return;
 					}
 
 					std::string heading;
 					std::vector<std::string> lines;
-					Describe(heading, lines);
+					Describe(*p, heading, lines);
 
 					IFont& big = fonts.GetHeadingFont();
 					IFont& body = fonts.GetGuiFont();

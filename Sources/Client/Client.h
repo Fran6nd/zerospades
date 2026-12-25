@@ -778,6 +778,8 @@ namespace spades {
 			/** True for a game played alone, which has no server behind it. */
 			bool IsLocalMode() const { return localNet != nullptr; }
 			LocalNetClient* GetLocalNetClient() { return localNet.get(); }
+			/** The name the player goes by in this game. */
+			const std::string& GetPlayerName() const { return playerName; }
 			/** Shows a short, quiet line the way the client shows its own notices. */
 			void ShowNotice(const std::string& contents) {
 				ShowAlert(contents, AlertType::Notice);

@@ -203,8 +203,16 @@ namespace spades {
 			virtual void DestroyRefused(Player&, IntVector3 position) {}
 			/** The player has started reloading. */
 			virtual void ReloadStarted() {}
-			virtual void PlayerInputChanged(PlayerInput) {}
-			virtual void WeaponInputChanged(WeaponInput) {}
+			/** What the player is holding down, as the client reports it: every
+			 * frame, changed or not. */
+			virtual void PlayerInputSent(PlayerInput) {}
+			virtual void WeaponInputSent(WeaponInput) {}
+			/** Whether a block may be laid there. */
+			virtual bool CanCreateBlock(const IntVector3&) { return true; }
+			/** Whether the player may move to that team (`255` to spectate). */
+			virtual bool CanChangeTeam(int team) { return true; }
+			/** Whether the player may take that weapon. */
+			virtual bool CanChangeWeapon(WeaponType) { return true; }
 
 			/** The map the game is played on. The default loads `setup.mapPath`,
 			 * or makes flat ground when it is empty. */

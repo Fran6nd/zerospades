@@ -110,12 +110,13 @@ namespace spades {
 			if (!player || !player->IsAlive())
 				return;
 			slots[kLocalPlayerId].health = 100;
-			reloadAt = -1.0F;
+			// A reload under way is left to finish: it finds the clip full, loads
+			// nothing, and that ends it on the client too.
 			player->Restock();
 		}
 
-		void LocalNetClient::SendPlayerInput(PlayerInput input) { PlayerInputChanged(input); }
-		void LocalNetClient::SendWeaponInput(WeaponInput input) { WeaponInputChanged(input); }
+		void LocalNetClient::SendPlayerInput(PlayerInput input) { PlayerInputSent(input); }
+		void LocalNetClient::SendWeaponInput(WeaponInput input) { WeaponInputSent(input); }
 
 		Handle<GameMap> LocalNetClient::LoadMap() {
 			SPADES_MARK_FUNCTION();
@@ -178,7 +179,7 @@ namespace spades {
 			GameStarted();
 
 			if (setup.joinTeam >= 0)
-				SendJoin(setup.joinTeam, setup.weapon, std::string(), 0);
+				SendJoin(setup.joinTeam, setup.weapon, client.GetPlayerName(), 0);
 		}
 
 		void LocalNetClient::DoEvents(float dt) {
@@ -323,7 +324,7 @@ namespace spades {
 
 			World* world = GetWorld();
 			Slot& slot = slots[kLocalPlayerId];
-			if (!world || !slot.used || slot.team == team)
+			if (!world || !slot.used || slot.team == team || !CanChangeTeam(team))
 				return;
 
 			auto player = world->GetPlayer(kLocalPlayerId);
@@ -348,7 +349,7 @@ namespace spades {
 			SPADES_MARK_FUNCTION();
 
 			Slot& slot = slots[kLocalPlayerId];
-			if (!slot.used || slot.weapon == weapon)
+			if (!slot.used || slot.weapon == weapon || !CanChangeWeapon(weapon))
 				return;
 
 			slot.weapon = weapon;
@@ -519,7 +520,7 @@ namespace spades {
 
 			if (type == BlockActionCreate) {
 				if (!map->IsValidBuildCoord(pos) || map->IsSolid(pos.x, pos.y, pos.z) ||
-					player->GetNumBlocks() <= 0)
+					player->GetNumBlocks() <= 0 || !CanCreateBlock(pos))
 					return;
 
 				world->CreateBlock(pos, player->GetBlockColor());
@@ -590,7 +591,7 @@ namespace spades {
 
 			std::vector<IntVector3> cells;
 			for (const auto& c : line) {
-				if (!map->IsValidBuildCoord(c) || map->IsSolid(c.x, c.y, c.z))
+				if (!map->IsValidBuildCoord(c) || map->IsSolid(c.x, c.y, c.z) || !CanCreateBlock(c))
 					continue;
 				world->CreateBlock(c, player->GetBlockColor());
 				cells.push_back(c);
